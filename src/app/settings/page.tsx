@@ -88,7 +88,7 @@ export default function SettingsPage() {
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-400 mt-1">
-              Simpan Open Cloud API Key untuk auto-upload ke Roblox Creator Dashboard.
+              Isi Open Cloud API Key untuk auto-upload ke Roblox Creator Dashboard. Demi keamanan, key hanya disimpan selama tab ini terbuka.
             </p>
           </div>
         </div>
@@ -97,9 +97,9 @@ export default function SettingsPage() {
           <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-md space-y-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
               <span className="text-xs font-mono uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" /> Disimpan di browser ini
+                <ShieldCheck className="w-4 h-4 text-emerald-400" /> Hanya selama tab ini terbuka
               </span>
-              <span className="text-[11px] font-mono text-slate-500">localStorage</span>
+              <span className="text-[11px] font-mono text-slate-500">sessionStorage</span>
             </div>
 
             {/* Tipe kreator */}
