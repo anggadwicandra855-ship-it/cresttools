@@ -70,13 +70,14 @@ export default function HomePage() {
               </g>
               <path d="M0 196 L70 158 L140 188 L220 150 L300 186 L400 156 L400 220 L0 220 Z" fill="#171717" />
             </svg>
-            <p className="mt-4 text-[13px] leading-relaxed text-neutral-300">
+            {/* pl menyisakan ruang buat maskot di kiri biar caption terbaca utuh */}
+            <p className="mt-4 pl-24 text-[13px] leading-relaxed text-neutral-300 sm:pl-28">
               Preview aslinya POV player, kayak lihat langsung di map Roblox.
               Upload panorama, putar, cek orientasinya, baru export.
             </p>
           </div>
-          <VeroMascot className="absolute -bottom-6 -left-2 w-28 drop-shadow-[4px_4px_0_rgba(23,23,23,0.25)] sm:-left-8 sm:w-36" />
-          <span className="crest-chip absolute -right-2 top-6 rotate-3 bg-[#38bdf8] sm:-right-4">
+          <VeroMascot className="pointer-events-none absolute bottom-0 -left-2 w-28 drop-shadow-[4px_4px_0_rgba(23,23,23,0.25)] sm:-left-8 sm:w-36" />
+          <span className="crest-chip absolute -top-4 right-5 z-10 rotate-3 bg-[#38bdf8]">
             Vero siap bantu
           </span>
         </div>
