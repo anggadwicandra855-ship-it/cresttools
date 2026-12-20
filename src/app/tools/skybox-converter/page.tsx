@@ -504,12 +504,12 @@ export default function SkyboxConverterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-slate-100">
+    <div className="min-h-screen bg-[#faf6ee] text-neutral-900">
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="flex items-center justify-between mb-8">
           <Link
             href="/tools"
-            className="inline-flex items-center gap-2 text-xs font-mono text-slate-400 hover:text-[#0ea5e9]"
+            className="inline-flex items-center gap-2 text-xs font-mono text-neutral-600 hover:text-[#0369a1]"
           >
             <ArrowLeft className="w-4 h-4" />
             Kembali ke Katalog
@@ -517,41 +517,41 @@ export default function SkyboxConverterPage() {
 
           <Link
             href="/settings"
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300 hover:text-white hover:border-slate-700 transition-all"
+            className="crest-btn px-3 py-1.5 text-xs"
           >
-            <Settings className="w-3.5 h-3.5 text-[#0ea5e9]" />
+            <Settings className="w-3.5 h-3.5 text-[#0369a1]" />
             Pengaturan API Roblox
           </Link>
         </div>
 
         <div className="flex items-center gap-4 mb-8">
-          <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800">
-            <ImageIcon className="w-8 h-8 text-[#0ea5e9]" />
+          <div className="rounded-2xl border-2 border-[#171717] bg-[#38bdf8] p-3.5 shadow-[4px_4px_0_#171717]">
+            <ImageIcon className="h-8 w-8 text-[#171717]" />
           </div>
           <div>
-            <h1 className="text-3xl font-bold">
+            <h1 className="text-3xl font-black tracking-tight text-[#0369a1]">
               Skybox Converter 3D{" "}
               <span className="text-[10px] align-super px-2.5 py-1 rounded-md bg-emerald-500 text-black font-extrabold tracking-wider">
                 V10 ULTIMATE
               </span>{" "}
-              <span className="text-[10px] align-super px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono font-bold tracking-wider">
+              <span className="text-[10px] align-super px-2.5 py-1 rounded-md border-2 border-[#171717] bg-white text-[#0369a1] font-mono font-bold tracking-wider">
                 {BUILD_TAG}
               </span>
             </h1>
-            <p className="text-sm text-slate-400">
-              Roblox Native Matrix + Live Horizon Alignment + AI Prompt Library
+            <p className="text-sm text-neutral-600">
+              Panorama 360° jadi 6 sisi skybox, preview POV player kayak di map Roblox.
             </p>
           </div>
         </div>
 
         {/* TAB NAVIGATION */}
-        <div className="flex gap-2 p-1.5 bg-[#161f32]/80 border border-slate-800 rounded-2xl mb-8 w-fit">
+        <div className="crest-panel mb-8 flex w-fit flex-wrap gap-2 p-1.5">
           <button
             onClick={() => setActiveTab("convert")}
             className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
               activeTab === "convert"
-                ? "bg-emerald-500 text-black shadow-lg"
-                : "text-slate-400 hover:text-white"
+                ? "border-2 border-[#171717] bg-[#38bdf8] text-[#171717] shadow-[3px_3px_0_#171717]"
+                : "text-neutral-600 hover:text-neutral-950"
             }`}
           >
             <Sliders className="w-4 h-4" />
@@ -562,8 +562,8 @@ export default function SkyboxConverterPage() {
             onClick={() => setActiveTab("stitch")}
             className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
               activeTab === "stitch"
-                ? "bg-emerald-500 text-black shadow-lg"
-                : "text-slate-400 hover:text-white"
+                ? "border-2 border-[#171717] bg-[#38bdf8] text-[#171717] shadow-[3px_3px_0_#171717]"
+                : "text-neutral-600 hover:text-neutral-950"
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -574,8 +574,8 @@ export default function SkyboxConverterPage() {
             onClick={() => setActiveTab("prompts")}
             className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
               activeTab === "prompts"
-                ? "bg-emerald-500 text-black shadow-lg"
-                : "text-slate-400 hover:text-white"
+                ? "border-2 border-[#171717] bg-[#38bdf8] text-[#171717] shadow-[3px_3px_0_#171717]"
+                : "text-neutral-600 hover:text-neutral-950"
             }`}
           >
             <Wand2 className="w-4 h-4" />
@@ -587,8 +587,8 @@ export default function SkyboxConverterPage() {
         {activeTab === "convert" && (
           <>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-              <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6">
-                <span className="text-xs font-mono text-slate-400">1. UPLOAD PANORAMA</span>
+              <div className="crest-panel p-6">
+                <span className="crest-tag text-[#0369a1]">1. UPLOAD PANORAMA</span>
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -605,25 +605,25 @@ export default function SkyboxConverterPage() {
                 />
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="mt-3 border-2 border-dashed border-slate-700 hover:border-emerald-400 bg-slate-950/60 rounded-xl p-8 text-center cursor-pointer transition-all"
+                  className="mt-3 border-2 border-dashed border-neutral-400 hover:border-emerald-600 bg-[#f3eee3]/60 rounded-xl p-8 text-center cursor-pointer transition-all"
                 >
-                  <Upload className="w-8 h-8 mx-auto mb-2 text-slate-500" />
+                  <Upload className="w-8 h-8 mx-auto mb-2 text-neutral-500" />
                   <p className="text-xs font-bold">Klik Upload Panorama (Rasio 2:1)</p>
                 </div>
 
                 <button
                   onClick={handleTestImage}
-                  className="mt-3 w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/60 text-xs font-bold text-slate-200 flex items-center justify-center gap-2 transition-all"
+                  className="mt-3 w-full px-4 py-2.5 rounded-xl bg-white border border-neutral-300 hover:border-emerald-500/60 text-xs font-bold text-neutral-800 flex items-center justify-center gap-2 transition-all"
                 >
-                  <FlaskConical className="w-4 h-4 text-emerald-400" />
+                  <FlaskConical className="w-4 h-4 text-emerald-700" />
                   Generate Gambar Tes (Kalibrasi)
                 </button>
 
                 {/* HORIZON YAW ROTATION SLIDER */}
-                <div className="mt-6 pt-6 border-t border-slate-800">
-                  <label className="text-xs font-mono text-slate-300 flex justify-between mb-2">
+                <div className="mt-6 pt-6 border-t border-neutral-300">
+                  <label className="text-xs font-mono text-neutral-700 flex justify-between mb-2">
                     <span>Geser Horizon (Yaw Alignment):</span>
-                    <span className="text-emerald-400 font-bold">{yawOffset}°</span>
+                    <span className="text-emerald-700 font-bold">{yawOffset}°</span>
                   </label>
                   <input
                     type="range"
@@ -631,32 +631,32 @@ export default function SkyboxConverterPage() {
                     max="360"
                     value={yawOffset}
                     onChange={(e) => setYawOffset(Number(e.target.value))}
-                    className="w-full accent-emerald-500"
+                    className="w-full accent-[#0284c7]"
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">
+                  <p className="text-[10px] text-neutral-500 mt-1">
                     Geser slider untuk memutar arah panorama (pindahin posisi jahitan / arah depan).
                   </p>
                 </div>
 
                 {isProcessing && (
-                  <div className="mt-4 flex items-center gap-2 text-xs text-emerald-400 font-mono">
+                  <div className="mt-4 flex items-center gap-2 text-xs text-emerald-700 font-mono">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     Processing V10 Bilinear Slices...
                   </div>
                 )}
               </div>
 
-              <div className="lg:col-span-2 bg-[#161f32]/80 border border-slate-800 rounded-2xl p-3">
+              <div className="lg:col-span-2 crest-panel p-3">
                 <div className="flex items-center justify-between px-3 py-2">
-                  <span className="text-xs font-mono text-slate-400 flex items-center gap-2">
-                    <Eye className="w-4 h-4 text-emerald-400" />
-                    2. 360° POV REAL PREVIEW
+                  <span className="text-xs font-mono text-neutral-600 flex items-center gap-2">
+                    <Eye className="w-4 h-4 text-emerald-700" />
+                    2. PREVIEW 360° POV PLAYER
                   </span>
                   <div className="flex gap-2">
                     <button
                       onClick={() => setAutoRotate(!autoRotate)}
                       className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                        autoRotate ? "bg-emerald-500 text-black shadow-md" : "bg-slate-800 text-slate-300"
+                        autoRotate ? "border-2 border-[#171717] bg-[#38bdf8] text-[#171717]" : "bg-[#e8e2d4] text-neutral-700"
                       }`}
                     >
                       <RefreshCcw className="w-3 h-3 inline mr-1" />
@@ -667,7 +667,7 @@ export default function SkyboxConverterPage() {
                         const el = document.getElementById("viewer-full");
                         if (el) el.requestFullscreen();
                       }}
-                      className="px-3 py-1 rounded-lg bg-slate-800 text-[11px] font-bold text-slate-300 hover:text-white"
+                      className="px-3 py-1 rounded-lg bg-[#e8e2d4] text-[11px] font-bold text-neutral-700 hover:text-neutral-950"
                     >
                       <Maximize2 className="w-3 h-3 inline mr-1" />
                       Fullscreen
@@ -676,7 +676,7 @@ export default function SkyboxConverterPage() {
                 </div>
                 <div
                   id="viewer-full"
-                  className="w-full h-[380px] bg-black rounded-xl overflow-hidden border border-slate-800"
+                  className="h-[380px] w-full overflow-hidden rounded-xl border-2 border-[#171717] bg-black shadow-[5px_5px_0_#171717]"
                 >
                   <SkyboxPreview
                     faces={idealFaces}
@@ -684,23 +684,23 @@ export default function SkyboxConverterPage() {
                     autoRotate={autoRotate}
                   />
                 </div>
-                <p className="text-[10px] text-slate-500 px-3 pt-2">
-                  Preview nunjukin hasil sky yang seharusnya. Scroll mouse = zoom, drag = putar.
+                <p className="text-[10px] text-neutral-500 px-3 pt-2">
+                  Preview POV player kayak lihat langsung di map Roblox. Scroll = zoom, drag = putar.
                 </p>
               </div>
             </div>
 
             {/* HASIL 6 SISI */}
-            <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 mb-8">
+            <div className="crest-panel p-6 mb-8">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                <span className="text-xs font-mono text-slate-400">3. HASIL 6 SISI + EXPORT CLOUD</span>
+                <span className="crest-tag text-[#0369a1]">3. HASIL 6 SISI + EXPORT CLOUD</span>
 
                 {exportFaces && (
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => handleAutoUpload(false)}
                       disabled={isUploading}
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0ea5e9] to-[#f97316] text-white font-bold text-xs flex items-center gap-2 shadow-lg hover:opacity-90 disabled:opacity-50 transition-all active:scale-95"
+                      className="px-5 py-2.5 rounded-xl bg-[#38bdf8] border-2 border-[#171717] shadow-[4px_4px_0_#171717] text-neutral-950 font-bold text-xs flex items-center gap-2 shadow-lg hover:opacity-90 disabled:opacity-50 transition-all active:scale-95"
                     >
                       {isUploading ? (
                         <>
@@ -717,7 +717,7 @@ export default function SkyboxConverterPage() {
 
                     <button
                       onClick={handleZipDownload}
-                      className="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200 font-bold text-xs flex items-center gap-2 transition-all"
+                      className="px-4 py-2.5 rounded-xl bg-white border border-neutral-300 hover:bg-[#e8e2d4] text-neutral-800 font-bold text-xs flex items-center gap-2 transition-all"
                     >
                       <Box className="w-4 h-4" />
                       Download ZIP
@@ -729,12 +729,12 @@ export default function SkyboxConverterPage() {
               {exportFaces ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                   {FACE_LIST.map((f) => (
-                    <div key={f.key} className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-                      <div className="aspect-square rounded-lg overflow-hidden border border-slate-800 mb-2">
+                    <div key={f.key} className="bg-[#f3eee3] p-3 rounded-xl border border-neutral-300">
+                      <div className="aspect-square rounded-lg overflow-hidden border border-neutral-300 mb-2">
                         <img src={exportFaces[f.key]} alt={f.label} className="w-full h-full object-cover" />
                       </div>
                       <span className="block text-center text-xs font-mono font-bold">Slot {f.label}</span>
-                      <span className="block text-center text-[10px] font-mono text-slate-500 mb-2">
+                      <span className="block text-center text-[10px] font-mono text-neutral-500 mb-2">
                         {faceConfig[f.key].source === f.key
                           ? "isi: arah " + f.key.toUpperCase()
                           : "← isi: arah " + faceConfig[f.key].source.toUpperCase()}
@@ -747,7 +747,7 @@ export default function SkyboxConverterPage() {
                           a.download = `${f.label}.png`;
                           a.click();
                         }}
-                        className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs text-emerald-400 flex items-center justify-center gap-1 transition-colors"
+                        className="w-full py-1.5 rounded-lg bg-white hover:bg-[#e8e2d4] text-xs text-emerald-700 flex items-center justify-center gap-1 transition-colors"
                       >
                         <FileImage className="w-3 h-3" />
                         PNG
@@ -756,7 +756,7 @@ export default function SkyboxConverterPage() {
                   ))}
                 </div>
               ) : (
-                <div className="text-center py-12 text-xs font-mono text-slate-500 bg-slate-950/40 rounded-xl border border-slate-800">
+                <div className="text-center py-12 text-xs font-mono text-neutral-500 bg-[#f3eee3]/40 rounded-xl border border-neutral-300">
                   Upload panorama untuk memotong 6 sisi tekstur.
                 </div>
               )}
@@ -764,32 +764,32 @@ export default function SkyboxConverterPage() {
 
             {/* PANEL PENYESUAIAN SLOT ROBLOX */}
             {idealFaces && (
-              <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 mb-8">
+              <div className="crest-panel p-6 mb-8">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-2">
-                  <span className="text-xs font-mono text-slate-400">4. PENYESUAIAN SLOT ROBLOX (per face)</span>
+                  <span className="crest-tag text-[#0369a1]">4. PENYESUAIAN SLOT ROBLOX (per face)</span>
                   <div className="flex gap-2">
                     <button
                       onClick={swapLeftRight}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200"
+                      className="px-3 py-1.5 rounded-lg bg-[#e8e2d4] hover:bg-[#d8d0bd] text-[11px] font-bold text-neutral-800"
                     >
                       Tuker Lf ↔ Rt
                     </button>
                     <button
                       onClick={() => replaceFaceConfig(NEUTRAL_FACE_CONFIG)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200"
+                      className="px-3 py-1.5 rounded-lg bg-[#e8e2d4] hover:bg-[#d8d0bd] text-[11px] font-bold text-neutral-800"
                     >
                       Netral
                     </button>
                     <button
                       onClick={() => replaceFaceConfig(DEFAULT_FACE_CONFIG)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1"
+                      className="px-3 py-1.5 rounded-lg bg-[#e8e2d4] hover:bg-[#d8d0bd] text-[11px] font-bold text-neutral-800 flex items-center gap-1"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Reset (Roblox)
                     </button>
                   </div>
                 </div>
-                <p className="text-[11px] text-slate-500 mb-4">
+                <p className="text-[11px] text-neutral-500 mb-4">
                   Default sudah pakai hasil tes Studio: Bk ← Lf, Lf ← Bk, Rt ← Ft, Ft ← Rt. Tersimpan otomatis di
                   browser. Rotasi = searah jarum jam, dilakukan setelah flip.
                 </p>
@@ -800,16 +800,16 @@ export default function SkyboxConverterPage() {
                     return (
                       <div
                         key={f.key}
-                        className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-center bg-slate-950 border border-slate-800 rounded-xl px-3 py-2"
+                        className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-center bg-[#f3eee3] border border-neutral-300 rounded-xl px-3 py-2"
                       >
-                        <span className="text-xs font-mono font-bold text-emerald-400">Slot {f.label}</span>
+                        <span className="text-xs font-mono font-bold text-emerald-700">Slot {f.label}</span>
 
-                        <label className="text-[10px] font-mono text-slate-400 flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-neutral-600 flex flex-col gap-1">
                           Ambil gambar dari
                           <select
                             value={cfg.source}
                             onChange={(e) => updateFaceConfig(f.key, { source: e.target.value as SkyboxFace })}
-                            className="bg-[#080b11] border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200"
+                            className="bg-[#faf6ee] border border-neutral-400 rounded-lg px-2 py-1 text-xs text-neutral-800"
                           >
                             {FACE_LIST.map((o) => (
                               <option key={o.key} value={o.key}>
@@ -819,14 +819,14 @@ export default function SkyboxConverterPage() {
                           </select>
                         </label>
 
-                        <label className="text-[10px] font-mono text-slate-400 flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-neutral-600 flex flex-col gap-1">
                           Rotasi
                           <select
                             value={cfg.rotate}
                             onChange={(e) =>
                               updateFaceConfig(f.key, { rotate: Number(e.target.value) as FaceConfig["rotate"] })
                             }
-                            className="bg-[#080b11] border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200"
+                            className="bg-[#faf6ee] border border-neutral-400 rounded-lg px-2 py-1 text-xs text-neutral-800"
                           >
                             <option value={0}>0°</option>
                             <option value={90}>90°</option>
@@ -835,22 +835,22 @@ export default function SkyboxConverterPage() {
                           </select>
                         </label>
 
-                        <label className="text-[11px] font-mono text-slate-300 flex items-center gap-2">
+                        <label className="text-[11px] font-mono text-neutral-700 flex items-center gap-2">
                           <input
                             type="checkbox"
                             checked={cfg.flipX}
                             onChange={(e) => updateFaceConfig(f.key, { flipX: e.target.checked })}
-                            className="accent-emerald-500"
+                            className="accent-[#0284c7]"
                           />
                           Flip X
                         </label>
 
-                        <label className="text-[11px] font-mono text-slate-300 flex items-center gap-2">
+                        <label className="text-[11px] font-mono text-neutral-700 flex items-center gap-2">
                           <input
                             type="checkbox"
                             checked={cfg.flipY}
                             onChange={(e) => updateFaceConfig(f.key, { flipY: e.target.checked })}
-                            className="accent-emerald-500"
+                            className="accent-[#0284c7]"
                           />
                           Flip Y
                         </label>
@@ -865,19 +865,19 @@ export default function SkyboxConverterPage() {
 
         {/* TAB 2: GABUNG 6 SISI */}
         {activeTab === "stitch" && (
-          <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 mb-8">
-            <h3 className="text-sm font-bold font-mono text-slate-300 mb-4">Upload 6 Sisi Terpisah</h3>
-            <p className="text-[11px] text-slate-500 mb-4">
+          <div className="crest-panel p-6 mb-8">
+            <h3 className="text-sm font-bold font-mono text-neutral-700 mb-4">Upload 6 Sisi Terpisah</h3>
+            <p className="text-[11px] text-neutral-500 mb-4">
               Mode ini upload gambar apa adanya ke slot yang sama (tanpa penyesuaian otomatis).
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
               {(["up", "dn", "lf", "rt", "ft", "bk"] as SkyboxFace[]).map((face) => (
-                <div key={face} className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center">
-                  <span className="block text-xs font-bold uppercase mb-2 text-emerald-400">{face} Face</span>
+                <div key={face} className="bg-[#f3eee3] p-3 rounded-xl border border-neutral-300 text-center">
+                  <span className="block text-xs font-bold uppercase mb-2 text-emerald-700">{face} Face</span>
                   {stitchImages[face] ? (
                     <img src={stitchImages[face]} className="w-full aspect-square rounded-lg object-cover mb-2" />
                   ) : (
-                    <div className="w-full aspect-square rounded-lg bg-slate-900 border border-dashed border-slate-700 flex items-center justify-center text-xs text-slate-500 mb-2">
+                    <div className="w-full aspect-square rounded-lg bg-white border border-dashed border-neutral-400 flex items-center justify-center text-xs text-neutral-500 mb-2">
                       Kosong
                     </div>
                   )}
@@ -893,7 +893,7 @@ export default function SkyboxConverterPage() {
                         r.readAsDataURL(file);
                       }
                     }}
-                    className="text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[10px] file:bg-slate-800 file:text-slate-200"
+                    className="text-[10px] text-neutral-600 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[10px] file:bg-[#e8e2d4] file:text-neutral-800"
                   />
                 </div>
               ))}
@@ -918,7 +918,7 @@ export default function SkyboxConverterPage() {
               </button>
               <button
                 onClick={handleZipDownload}
-                className="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold"
+                className="px-4 py-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-bold"
               >
                 Download ZIP
               </button>
@@ -928,24 +928,24 @@ export default function SkyboxConverterPage() {
 
         {/* TAB 3: AI PROMPT LIBRARY */}
         {activeTab === "prompts" && (
-          <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 mb-8">
+          <div className="crest-panel p-6 mb-8">
             <h3 className="text-lg font-bold flex items-center gap-2 mb-4">
-              <Sparkles className="w-5 h-5 text-[#f97316]" />
+              <Sparkles className="w-5 h-5 text-[#0369a1]" />
               Katalog Prompt Skybox Ready-to-Use
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {AI_PRESETS.map((p) => (
-                <div key={p.id} className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex gap-4">
+                <div key={p.id} className="p-4 rounded-xl bg-[#f3eee3] border border-neutral-300 flex gap-4">
                   <img src={p.previewUrl} className="w-24 h-24 rounded-lg object-cover flex-shrink-0" />
                   <div className="flex-1 flex flex-col justify-between">
                     <div>
                       <div className="flex justify-between items-start mb-1">
-                        <span className="text-xs font-bold text-white">{p.name}</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
+                        <span className="text-xs font-bold text-neutral-950">{p.name}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-[#e8e2d4] text-neutral-600 font-mono">
                           {p.category}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 font-mono bg-slate-900 p-2 rounded border border-slate-800/80 line-clamp-2">
+                      <p className="text-[11px] text-neutral-600 font-mono bg-white p-2 rounded border border-neutral-300/80 line-clamp-2">
                         {p.prompt}
                       </p>
                     </div>
@@ -956,10 +956,10 @@ export default function SkyboxConverterPage() {
                           setCopiedPromptId(p.id);
                           setTimeout(() => setCopiedPromptId(null), 2000);
                         }}
-                        className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-slate-200 flex items-center gap-1"
+                        className="px-3 py-1 rounded bg-[#e8e2d4] hover:bg-[#d8d0bd] text-[10px] font-mono text-neutral-800 flex items-center gap-1"
                       >
                         {copiedPromptId === p.id ? (
-                          <Check className="w-3 h-3 text-emerald-400" />
+                          <Check className="w-3 h-3 text-emerald-700" />
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
@@ -970,7 +970,7 @@ export default function SkyboxConverterPage() {
                           setActiveTab("convert");
                           setSourceUrl(p.previewUrl);
                         }}
-                        className="px-3 py-1 rounded bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 text-[10px] font-bold"
+                        className="px-3 py-1 rounded bg-emerald-500/20 text-emerald-700 hover:bg-emerald-500/30 text-[10px] font-bold"
                       >
                         Gunakan Gambar Ini
                       </button>
@@ -984,17 +984,17 @@ export default function SkyboxConverterPage() {
 
         {/* STATUS UPLOAD (muncul setelah upload dimulai) */}
         {uploadTouched && (
-          <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 mb-8">
+          <div className="p-5 rounded-2xl bg-[#f3eee3] border border-neutral-300 mb-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <h4 className="text-sm font-bold flex items-center gap-2">
-                <CloudUpload className="w-4 h-4 text-[#0ea5e9]" />
+                <CloudUpload className="w-4 h-4 text-[#0369a1]" />
                 Status Upload ke Roblox
               </h4>
               {Object.values(uploadStatus).some((s) => s.state === "success") && (
                 <span
                   className={`text-[10px] font-mono px-2 py-1 rounded-md border ${
                     Object.values(uploadStatus).some((s) => s.assetType)
-                      ? "text-emerald-300 border-emerald-500/40 bg-emerald-500/10"
+                      ? "text-emerald-700 border-emerald-500/40 bg-emerald-500/10"
                       : "text-red-300 border-red-500/40 bg-red-500/10"
                   }`}
                 >
@@ -1020,18 +1020,18 @@ export default function SkyboxConverterPage() {
                 return (
                   <div
                     key={f.key}
-                    className="bg-[#080b11] border border-slate-800 rounded-xl px-3 py-2 flex items-start gap-2"
+                    className="bg-[#faf6ee] border border-neutral-300 rounded-xl px-3 py-2 flex items-start gap-2"
                   >
                     <div className="mt-0.5">
-                      {st.state === "success" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-                      {st.state === "error" && <XCircle className="w-4 h-4 text-red-400" />}
-                      {st.state === "uploading" && <Loader2 className="w-4 h-4 animate-spin text-[#0ea5e9]" />}
-                      {st.state === "idle" && <div className="w-4 h-4 rounded-full border border-slate-700" />}
+                      {st.state === "success" && <CheckCircle2 className="w-4 h-4 text-emerald-700" />}
+                      {st.state === "error" && <XCircle className="w-4 h-4 text-red-700" />}
+                      {st.state === "uploading" && <Loader2 className="w-4 h-4 animate-spin text-[#0369a1]" />}
+                      {st.state === "idle" && <div className="w-4 h-4 rounded-full border border-neutral-400" />}
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs font-mono font-bold">{f.label}</div>
                       {st.state === "success" && (
-                        <div className="text-[11px] font-mono text-slate-400 break-all">
+                        <div className="text-[11px] font-mono text-neutral-600 break-all">
                           ID {robloxIds[f.key]}
                           {st.assetType ? ` · ${st.assetType}` : ""}
                           {st.moderation ? ` · ${st.moderation}` : ""}
@@ -1041,7 +1041,7 @@ export default function SkyboxConverterPage() {
                         <div className="text-[11px] text-red-300 break-words">{st.message}</div>
                       )}
                       {st.state === "uploading" && (
-                        <div className="text-[11px] text-slate-500">Mengupload...</div>
+                        <div className="text-[11px] text-neutral-500">Mengupload...</div>
                       )}
                     </div>
                   </div>
@@ -1050,7 +1050,7 @@ export default function SkyboxConverterPage() {
             </div>
 
             {pendingModeration && (
-              <div className="mt-3 flex items-start gap-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+              <div className="mt-3 flex items-start gap-2 text-[11px] text-amber-700 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 Beberapa asset belum berstatus APPROVED. Sky bisa belum muncul di Roblox sampai moderasi selesai.
               </div>
@@ -1060,10 +1060,10 @@ export default function SkyboxConverterPage() {
 
         {/* LUA SCRIPT: baru muncul kalau ke-6 ID sudah berhasil di-upload */}
         {allIdsReady && (
-          <div className="p-5 rounded-2xl bg-slate-950 border border-emerald-500/30">
+          <div className="p-5 rounded-2xl bg-[#f3eee3] border border-emerald-500/30">
             <div className="flex items-center justify-between mb-2">
               <h4 className="text-sm font-bold flex items-center gap-2">
-                <Code2 className="w-4 h-4 text-emerald-400" />
+                <Code2 className="w-4 h-4 text-emerald-700" />
                 Script Roblox Siap Pakai
               </h4>
               <button
@@ -1078,11 +1078,11 @@ export default function SkyboxConverterPage() {
                 {copiedLua ? "Tersalin" : "Salin Script"}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mb-3">
+            <p className="text-[11px] text-neutral-500 mb-3">
               ID sudah terisi otomatis. Paste di Studio: View → Command Bar → Enter. Cek jendela Output buat lihat
               hasil per sisi.
             </p>
-            <pre className="text-[12px] font-mono bg-[#080b11] p-4 rounded-xl border border-slate-800 overflow-x-auto text-slate-300 max-h-[420px]">
+            <pre className="text-[12px] font-mono bg-[#faf6ee] p-4 rounded-xl border border-neutral-300 overflow-x-auto text-neutral-700 max-h-[420px]">
               {generatedLua}
             </pre>
           </div>

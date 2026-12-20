@@ -22,7 +22,7 @@ const siteUrl =
     : "http://localhost:3000");
 
 const siteDescription =
-  "Kumpulan tools profesional untuk developer Roblox: Skybox Converter 3D, Robux Tax Calculator, Lua Formatter, Color3, dan lainnya.";
+  "Tools Roblox tanpa ribet: Skybox Converter 3D, Robux Tax Calculator, Lua Formatter, Color3, dan lainnya. Langsung dari browser.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -42,8 +42,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#080b11",
-  colorScheme: "dark",
+  themeColor: "#faf6ee",
+  colorScheme: "light",
 };
 
 export default function RootLayout({
@@ -56,24 +56,35 @@ export default function RootLayout({
       lang="id"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#080b11] text-slate-100">
+      <body className="min-h-full flex flex-col text-[#171717]">
         <Navbar />
         
         {/* Main Content Area */}
         <main className="flex-1">{children}</main>
 
         {/* FOOTER GLOBAL */}
-        <footer className="border-t border-slate-800/80 bg-[#080b11] py-8 px-4 text-center text-xs text-slate-500 z-10">
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
-            <p>© 2026 CrestTools. Hak Cipta Dilindungi.</p>
-            <div className="flex items-center gap-6">
-              <Link href="/privacy" className="hover:text-sky-400 transition-colors">
+        <footer className="border-t-2 border-[#171717] bg-[#171717] px-4 py-8 text-[#faf6ee]">
+          <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-5 sm:flex-row">
+            <div className="flex items-center gap-4">
+              <span className="crest-barcode" aria-hidden />
+              <div>
+                <p className="text-sm font-extrabold tracking-tight">CrestTools</p>
+                <p className="crest-tag mt-0.5 text-neutral-400">
+                  Tools Roblox, tanpa ribet — © 2026 Crest Team
+                </p>
+              </div>
+            </div>
+            <nav aria-label="Tautan footer" className="flex items-center gap-6 text-xs font-bold">
+              <Link href="/tools" className="transition-colors hover:text-[#7dd3fc]">
+                Tools
+              </Link>
+              <Link href="/privacy" className="transition-colors hover:text-[#7dd3fc]">
                 Kebijakan Privasi
               </Link>
-              <Link href="/terms" className="hover:text-orange-400 transition-colors">
+              <Link href="/terms" className="transition-colors hover:text-[#7dd3fc]">
                 Syarat Layanan
               </Link>
-            </div>
+            </nav>
           </div>
         </footer>
       </body>

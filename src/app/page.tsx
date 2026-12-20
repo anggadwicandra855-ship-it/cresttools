@@ -1,153 +1,171 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  Code2,
-  Zap,
-  ShieldCheck,
-  Rocket,
-  Box,
-  Hourglass,
-  Gift,
-} from "lucide-react";
-import { LIVE_TOOLS, SOON_TOOLS } from "@/lib/tools";
+import { ArrowRight, Box, Code2, ShieldCheck, Zap } from "lucide-react";
+import { LIVE_TOOLS } from "@/lib/tools";
+import ToolCard from "@/components/brand/ToolCard";
+import VeroMascot from "@/components/brand/VeroMascot";
 
 export default function HomePage() {
   return (
-    <div className="flex-1 bg-[#080b11] text-slate-100 selection:bg-[#f97316] selection:text-white overflow-x-clip">
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* HERO */}
-        <section className="relative pt-16 pb-20 sm:pt-28 sm:pb-28 text-center">
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[900px] h-[600px] bg-gradient-to-r from-[#0ea5e9]/15 to-[#f97316]/15 blur-[130px] rounded-full pointer-events-none" />
-
-          <div className="relative">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#161f32] border border-slate-800 text-[11px] font-mono tracking-widest text-slate-300 mb-8">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              CREST TEAM — ROBLOX DEVELOPER ECOSYSTEM
-            </div>
-
-            <h1 className="text-4xl sm:text-6xl lg:text-[72px] font-black tracking-[-0.03em] leading-[0.9]">
-              <span className="text-white">Platform Tools</span>
-              <br />
-              <span className="bg-gradient-to-r from-[#0ea5e9] to-[#f97316] bg-clip-text text-transparent">
-                Profesional
-              </span>
-              <br />
-              <span className="text-white">Untuk Developer Roblox</span>
-            </h1>
-
-            <p className="mt-6 text-[15px] sm:text-[17px] text-slate-400 max-w-2xl mx-auto leading-relaxed font-light">
-              Solusi terintegrasi untuk perhitungan Robux, formatting script Luau, konversi Color3,
-              hingga konversi Skybox 360°. Dirancang untuk efisiensi, dengan sebagian besar proses
-              berjalan langsung di browser Anda.
-            </p>
-
-            <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">
-              <Link
-                href="/tools"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-white text-black font-bold text-sm hover:bg-slate-200 transition-colors"
-              >
-                <Rocket className="w-4 h-4" />
-                Jelajahi Katalog Tools
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/tools/skybox-converter"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 rounded-xl bg-[#161f32] border border-slate-700 text-white font-semibold text-sm hover:bg-slate-800 transition-all"
-              >
-                <Box className="w-4 h-4 text-[#0ea5e9]" />
-                Coba Skybox Converter
-              </Link>
-            </div>
-
-            <div className="mt-14 grid grid-cols-3 gap-4 max-w-[520px] mx-auto p-1 rounded-2xl bg-slate-900 border border-slate-800">
-              <div className="text-center py-3 rounded-xl bg-[#080b11]">
-                <div className="text-xl font-bold text-white flex items-center justify-center gap-1.5">
-                  <Box className="w-4 h-4 text-[#0ea5e9]" /> {LIVE_TOOLS.length}
-                </div>
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 mt-1">TOOLS AKTIF</div>
-              </div>
-              <div className="text-center py-3">
-                <div className="text-xl font-bold text-white flex items-center justify-center gap-1.5">
-                  <Hourglass className="w-4 h-4 text-[#f97316]" /> {SOON_TOOLS.length}
-                </div>
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 mt-1">SEGERA HADIR</div>
-              </div>
-              <div className="text-center py-3">
-                <div className="text-xl font-bold text-white flex items-center justify-center gap-1.5">
-                  <Gift className="w-4 h-4 text-emerald-400" /> Gratis
-                </div>
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 mt-1">AKSES BETA</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* TOOLS SIAP PAKAI */}
-        <section className="pb-24">
-          <div className="flex items-end justify-between mb-8">
-            <div>
-              <h2 className="text-2xl font-bold text-white tracking-tight">Tools Siap Pakai</h2>
-              <p className="text-sm text-slate-400 mt-1">Langsung bisa dipakai, tanpa instalasi.</p>
-            </div>
-            <Link href="/tools" className="hidden sm:block text-xs font-semibold text-[#0ea5e9] hover:underline">
-              Lihat Semua Tools →
+    <div className="overflow-x-clip">
+      {/* ---------- HERO ---------- */}
+      <section className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-12 sm:px-6 lg:grid-cols-2 lg:px-8 lg:pt-16">
+        <div>
+          <p className="crest-chip">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden />
+            Crest Team — Tools Developer Roblox
+          </p>
+          <h1 className="mt-5 text-5xl font-black leading-[0.95] tracking-tight text-[#171717] sm:text-6xl lg:text-7xl">
+            Tools Roblox,
+            <br />
+            <span className="text-[#0284c7]">tanpa ribet.</span>
+          </h1>
+          <p className="mt-5 max-w-xl text-base leading-relaxed text-neutral-600 sm:text-lg">
+            Konversi skybox 360°, hitung Robux, rapikan script Luau, sampai
+            urusan Color3 — langsung dari browser, tanpa instalasi. Sebagian
+            besar proses jalan di perangkat kamu sendiri.
+          </p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Link
+              href="/tools/skybox-converter"
+              className="crest-btn crest-btn-primary px-6 py-3.5 text-sm"
+            >
+              <Box className="h-4 w-4" aria-hidden />
+              Coba Skybox Converter
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+            <Link href="/tools" className="crest-btn px-6 py-3.5 text-sm">
+              Lihat Semua Tools
             </Link>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {LIVE_TOOLS.map((tool) => {
-              const Icon = tool.icon;
-              return (
-                <div key={tool.id} className="glow-card group">
-                  <Link href={tool.href} className="relative block h-full rounded-2xl bg-[#161f32] p-[1px]">
-                    <div className="h-full rounded-[15px] bg-[#161f32]/90 p-6 transition-colors group-hover:bg-[#161f32]">
-                      <div className="mb-5 w-fit rounded-xl border border-slate-800 bg-slate-900 p-2.5 transition-colors group-hover:border-[#0ea5e9]/30">
-                        <Icon className="h-5 w-5 text-[#0ea5e9]" />
-                      </div>
-                      <h3 className="font-semibold text-white">{tool.title}</h3>
-                      <p className="mt-2 text-[13px] leading-relaxed text-slate-400">{tool.description}</p>
-                      <div className="mt-5 flex items-center gap-1 text-xs font-mono text-[#0ea5e9] transition-all group-hover:gap-2">
-                        Buka Tool <ArrowRight className="h-3 w-3" />
-                      </div>
-                    </div>
-                  </Link>
-                </div>
-              );
-            })}
+          <div className="mt-8 flex items-center gap-4 text-neutral-500">
+            <span className="crest-barcode" aria-hidden />
+            <span className="crest-tag">CREST-01 / SKYBOX — EST. 2026</span>
           </div>
-        </section>
+        </div>
 
-        {/* VALUE */}
-        <section className="pb-24 grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Vero + panel preview skybox */}
+        <div className="relative mx-auto w-full max-w-md lg:max-w-none">
+          <div className="crest-panel-dark relative overflow-hidden p-5">
+            <div className="flex items-center justify-between">
+              <span className="crest-tag text-[#7dd3fc]">
+                360° POV Preview
+              </span>
+              <span className="crest-tag text-neutral-400">FT · BK · LF · RT</span>
+            </div>
+            {/* Ilustrasi langit sederhana (bukan preview asli) */}
+            <svg
+              viewBox="0 0 400 220"
+              className="mt-4 w-full rounded-xl border-2 border-[#faf6ee]/20"
+              role="img"
+              aria-label="Ilustrasi langit skybox dengan awan dan matahari"
+            >
+              <rect width="400" height="220" fill="#7dd3fc" />
+              <circle cx="322" cy="52" r="26" fill="#fef08a" stroke="#171717" strokeWidth="3" />
+              <g fill="#ffffff" stroke="#171717" strokeWidth="3">
+                <ellipse cx="92" cy="66" rx="52" ry="20" />
+                <ellipse cx="128" cy="54" rx="36" ry="18" />
+                <ellipse cx="268" cy="104" rx="58" ry="20" />
+                <ellipse cx="306" cy="92" rx="34" ry="16" />
+                <ellipse cx="120" cy="140" rx="64" ry="20" />
+              </g>
+              <path d="M0 196 L70 158 L140 188 L220 150 L300 186 L400 156 L400 220 L0 220 Z" fill="#171717" />
+            </svg>
+            <p className="mt-4 text-[13px] leading-relaxed text-neutral-300">
+              Preview aslinya POV player, kayak lihat langsung di map Roblox.
+              Upload panorama, putar, cek orientasinya, baru export.
+            </p>
+          </div>
+          <VeroMascot className="absolute -bottom-6 -left-2 w-28 drop-shadow-[4px_4px_0_rgba(23,23,23,0.25)] sm:-left-8 sm:w-36" />
+          <span className="crest-chip absolute -right-2 top-6 rotate-3 bg-[#38bdf8] sm:-right-4">
+            Vero siap bantu
+          </span>
+        </div>
+      </section>
+
+      {/* ---------- STRIP BERJALAN ---------- */}
+      <div
+        className="overflow-hidden border-y-2 border-[#171717] bg-[#171717] py-2.5"
+        aria-hidden
+      >
+        <div className="crest-marquee-track">
+          {[0, 1].map((copy) => (
+            <div key={copy} className="flex shrink-0 items-center">
+              {LIVE_TOOLS.map((tool) => (
+                <span
+                  key={`${copy}-${tool.id}`}
+                  className="crest-tag flex items-center gap-6 pr-6 text-[#faf6ee]"
+                >
+                  {tool.title}
+                  <span className="text-[#38bdf8]">✦</span>
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ---------- KATALOG 6 TOOLS ---------- */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="crest-tag text-[#0369a1]">Katalog / 06 Tools Aktif</p>
+            <h2 className="mt-2 text-3xl font-black tracking-tight text-[#171717]">
+              Tools siap pakai
+            </h2>
+            <p className="mt-1 text-sm text-neutral-600">
+              Langsung bisa dipakai, tanpa instalasi dan tanpa daftar dulu.
+            </p>
+          </div>
+          <Link
+            href="/tools"
+            className="crest-btn px-4 py-2.5 text-xs"
+          >
+            Buka Katalog
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {LIVE_TOOLS.map((tool, i) => (
+            <ToolCard key={tool.id} tool={tool} index={i} />
+          ))}
+        </div>
+      </section>
+
+      {/* ---------- KENAPA CRESTTOOLS ---------- */}
+      <section className="mx-auto max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {[
             {
               icon: Zap,
-              title: "Performa Instan",
-              desc: "Tidak memerlukan instalasi. Sebagian besar proses berjalan langsung di browser Anda.",
+              title: "Langsung jalan",
+              desc: "Tidak perlu instalasi. Sebagian besar proses berjalan langsung di browser kamu.",
             },
             {
               icon: ShieldCheck,
-              title: "Privasi Dijaga",
-              desc: "Gambar dan kode diproses di browser. Fitur upload ke Roblox hanya meneruskan file lewat server kami ke Roblox, tanpa disimpan.",
+              title: "Privasi dijaga",
+              desc: "Gambar dan kode diproses di browser. Upload ke Roblox hanya meneruskan file lewat server kami ke Roblox, tanpa disimpan.",
             },
             {
               icon: Code2,
-              title: "Dibuat oleh Developer",
-              desc: "Setiap tools dirancang berdasarkan kebutuhan nyata pengembangan di Roblox Studio.",
+              title: "Dibuat developer Roblox",
+              desc: "Setiap tool dirancang dari kebutuhan nyata saat ngembangin game di Roblox Studio.",
             },
           ].map((item) => (
-            <div key={item.title} className="p-6 rounded-2xl bg-slate-900/40 border border-slate-800/60">
-              <item.icon className="w-5 h-5 text-slate-300 mb-4" />
-              <h4 className="text-sm font-semibold text-white">{item.title}</h4>
-              <p className="text-[13px] text-slate-400 mt-2 leading-relaxed">{item.desc}</p>
+            <div key={item.title} className="crest-panel p-6">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg border-2 border-[#171717] bg-[#e8e2d4]">
+                <item.icon className="h-5 w-5 text-[#171717]" aria-hidden />
+              </span>
+              <h3 className="mt-4 text-base font-extrabold tracking-tight text-[#171717]">
+                {item.title}
+              </h3>
+              <p className="mt-2 text-[13px] leading-relaxed text-neutral-600">
+                {item.desc}
+              </p>
             </div>
           ))}
-        </section>
-      </main>
-
-      <footer className="border-t border-slate-800/60 py-8 text-center text-[11px] font-mono tracking-widest text-slate-500">
-        © 2026 CREST TEAM — PROFESSIONAL ROBLOX DEVELOPMENT TOOLS
-      </footer>
+        </div>
+      </section>
     </div>
   );
 }

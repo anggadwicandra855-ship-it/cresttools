@@ -131,13 +131,13 @@ export default function ImageUpscalerPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-slate-100 selection:bg-[#f97316] selection:text-white">
+    <div className="min-h-screen bg-[#faf6ee] text-neutral-900 selection:bg-[#38bdf8] selection:text-neutral-950">
     
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <Link
           href="/tools"
-          className="inline-flex items-center gap-2 text-xs font-mono text-slate-400 hover:text-[#0ea5e9] transition-colors mb-8 group"
+          className="inline-flex items-center gap-2 text-xs font-mono text-neutral-600 hover:text-[#0369a1] transition-colors mb-8 group"
         >
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           Kembali ke Katalog Tools
@@ -145,25 +145,25 @@ export default function ImageUpscalerPage() {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div className="flex items-center gap-4">
-            <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-700/80 shadow-lg">
-              <Sparkles className="w-8 h-8 text-[#0ea5e9]" />
+            <div className="p-3.5 rounded-2xl bg-white border border-neutral-400/80 shadow-lg">
+              <Sparkles className="w-8 h-8 text-[#0369a1]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#0369a1]">
                   AI Image Upscaler & Sharpener
                 </h1>
-                <span className="px-2.5 py-0.5 text-[10px] font-bold font-mono text-[#f97316] bg-[#f97316]/10 border border-[#f97316]/20 rounded-md">
+                <span className="px-2.5 py-0.5 text-[10px] font-bold font-mono text-[#0369a1] bg-[#38bdf8]/10 border border-[#0284c7]/20 rounded-md">
                   INDEXEDDB V2
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1">
+              <p className="text-xs sm:text-sm text-neutral-600 mt-1">
                 Perjelas tekstur, decal, atau gambar panorama Roblox 2x hingga 4x lebih tajam tanpa pecah.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800">
+          <div className="flex items-center gap-2 bg-white p-1.5 rounded-xl border border-neutral-300">
             <button
               onClick={() => {
                 setScaleFactor(2);
@@ -171,8 +171,8 @@ export default function ImageUpscalerPage() {
               }}
               className={`px-4 py-2 rounded-lg text-xs font-bold font-mono transition-all ${
                 scaleFactor === 2
-                  ? "bg-gradient-to-r from-[#0ea5e9] to-[#38bdf8] text-white shadow-md"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-[#38bdf8] border-2 border-[#171717] shadow-[4px_4px_0_#171717] text-neutral-950 shadow-md"
+                  : "text-neutral-600 hover:text-neutral-950"
               }`}
             >
               2x Upscale HD
@@ -184,8 +184,8 @@ export default function ImageUpscalerPage() {
               }}
               className={`px-4 py-2 rounded-lg text-xs font-bold font-mono transition-all ${
                 scaleFactor === 4
-                  ? "bg-gradient-to-r from-[#f97316] to-[#fb923c] text-white shadow-md"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-[#38bdf8] border-2 border-[#171717] shadow-[4px_4px_0_#171717] text-neutral-950 shadow-md"
+                  : "text-neutral-600 hover:text-neutral-950"
               }`}
             >
               4x Ultra HD
@@ -195,8 +195,8 @@ export default function ImageUpscalerPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-8">
           <div className="lg:col-span-8 space-y-6">
-            <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-md">
-              <span className="text-xs font-mono uppercase tracking-widest text-slate-400 block mb-3">
+            <div className="crest-panel p-6">
+              <span className="text-xs font-mono uppercase tracking-widest text-neutral-600 block mb-3">
                 1. Upload Gambar Tekstur / Skybox
               </span>
 
@@ -210,25 +210,25 @@ export default function ImageUpscalerPage() {
 
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-slate-700 hover:border-[#0ea5e9] bg-slate-950/60 rounded-xl p-6 text-center cursor-pointer transition-all group"
+                className="border-2 border-dashed border-neutral-400 hover:border-[#0284c7] bg-[#f3eee3]/60 rounded-xl p-6 text-center cursor-pointer transition-all group"
               >
-                <Upload className="w-8 h-8 text-slate-500 group-hover:text-[#0ea5e9] group-hover:scale-110 transition-all mx-auto mb-2" />
-                <p className="text-xs font-bold text-white mb-1">
+                <Upload className="w-8 h-8 text-neutral-500 group-hover:text-[#0369a1] group-hover:scale-110 transition-all mx-auto mb-2" />
+                <p className="text-xs font-bold text-neutral-950 mb-1">
                   Klik untuk Upload Gambar Tekstur / Skybox
                 </p>
-                <p className="text-[11px] font-mono text-slate-500">
+                <p className="text-[11px] font-mono text-neutral-500">
                   Format didukung: PNG, JPG, WEBP
                 </p>
               </div>
             </div>
 
-            <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-md">
+            <div className="crest-panel p-6">
               <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-mono uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                  <Maximize2 className="w-4 h-4 text-[#0ea5e9]" />
+                <span className="text-xs font-mono uppercase tracking-widest text-neutral-600 flex items-center gap-2">
+                  <Maximize2 className="w-4 h-4 text-[#0369a1]" />
                   2. Live Comparison (Geser Slider)
                 </span>
-                <span className="text-[10px] font-mono text-slate-400">
+                <span className="text-[10px] font-mono text-neutral-600">
                   {scaleFactor}x Resolution Boost
                 </span>
               </div>
@@ -240,7 +240,7 @@ export default function ImageUpscalerPage() {
                 onTouchStart={() => (isDraggingSlider.current = true)}
                 onTouchEnd={() => (isDraggingSlider.current = false)}
                 onTouchMove={handleSliderMove}
-                className="w-full h-72 sm:h-96 bg-slate-950 rounded-xl overflow-hidden relative select-none touch-none border border-slate-800 flex items-center justify-center cursor-ew-resize"
+                className="w-full h-72 sm:h-96 bg-[#f3eee3] rounded-xl overflow-hidden relative select-none touch-none border border-neutral-300 flex items-center justify-center cursor-ew-resize"
               >
                 {originalImage && upscaledImage ? (
                   <>
@@ -265,20 +265,20 @@ export default function ImageUpscalerPage() {
                       className="absolute top-0 bottom-0 w-1 bg-white shadow-[0_0_10px_rgba(255,255,255,0.8)] z-10"
                       style={{ left: `${sliderPosition}%` }}
                     >
-                      <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-slate-900 border-2 border-white flex items-center justify-center shadow-lg">
-                        <SlidersHorizontal className="w-4 h-4 text-[#0ea5e9]" />
+                      <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white border-2 border-white flex items-center justify-center shadow-lg">
+                        <SlidersHorizontal className="w-4 h-4 text-[#0369a1]" />
                       </div>
                     </div>
 
-                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded bg-black/70 text-[10px] font-mono text-slate-300 backdrop-blur-sm z-20">
+                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded bg-black/70 text-[10px] font-mono text-white z-20">
                       Sebelum (Asli)
                     </span>
-                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded bg-[#0ea5e9]/80 text-[10px] font-mono text-white backdrop-blur-sm z-20">
+                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded bg-[#38bdf8]/80 text-[10px] font-mono text-neutral-950 z-20">
                       Sesudah ({scaleFactor}x Upscale)
                     </span>
                   </>
                 ) : (
-                  <div className="text-center p-6 text-slate-500 font-mono text-xs">
+                  <div className="text-center p-6 text-neutral-500 font-mono text-xs">
                     <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-50" />
                     Upload gambar untuk melihat perbandingan tajam piksel
                   </div>
@@ -288,13 +288,13 @@ export default function ImageUpscalerPage() {
           </div>
 
           <div className="lg:col-span-4 space-y-6">
-            <div className="bg-[#161f32]/80 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-md space-y-4">
-              <span className="text-xs font-mono uppercase tracking-widest text-slate-400 block mb-2">
+            <div className="crest-panel p-6 space-y-4">
+              <span className="text-xs font-mono uppercase tracking-widest text-neutral-600 block mb-2">
                 3. Export & Pipeline Actions
               </span>
 
               {isProcessing ? (
-                <div className="text-center py-8 text-xs font-mono text-[#0ea5e9] animate-pulse flex items-center justify-center gap-2">
+                <div className="text-center py-8 text-xs font-mono text-[#0369a1] animate-pulse flex items-center justify-center gap-2">
                   <RefreshCw className="w-4 h-4 animate-spin" /> Memproses AI Upscale...
                 </div>
               ) : upscaledImage ? (
@@ -302,32 +302,32 @@ export default function ImageUpscalerPage() {
                   <a
                     href={upscaledImage}
                     download="crest_upscaled_image.png"
-                    className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white flex items-center justify-center gap-2 shadow-lg transition-all"
+                    className="w-full py-3 rounded-xl bg-white hover:bg-[#e8e2d4] border border-neutral-400 text-xs font-bold text-neutral-950 flex items-center justify-center gap-2 shadow-lg transition-all"
                   >
-                    <Download className="w-4 h-4 text-[#0ea5e9]" /> Download Hasil HD (.PNG)
+                    <Download className="w-4 h-4 text-[#0369a1]" /> Download Hasil HD (.PNG)
                   </a>
 
                   <button
                     onClick={handleSendToSkybox}
-                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#0ea5e9] to-[#f97316] hover:opacity-90 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95"
+                    className="w-full py-3.5 rounded-xl bg-[#38bdf8] border-2 border-[#171717] shadow-[4px_4px_0_#171717] hover:opacity-90 text-neutral-950 font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-95"
                   >
                     {copiedBridge ? (
                       <>
-                        <Check className="w-4 h-4 text-emerald-300" /> Mengalihkan ke Skybox...
+                        <Check className="w-4 h-4 text-emerald-700" /> Mengalihkan ke Skybox...
                       </>
                     ) : (
                       <>
-                        <Zap className="w-4 h-4 text-amber-300" /> Kirim ke Skybox Converter <ArrowRight className="w-4 h-4" />
+                        <Zap className="w-4 h-4 text-amber-700" /> Kirim ke Skybox Converter <ArrowRight className="w-4 h-4" />
                       </>
                     )}
                   </button>
 
-                  <p className="text-[11px] font-mono text-slate-400 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                  <p className="text-[11px] font-mono text-neutral-600 bg-[#f3eee3]/60 p-3 rounded-xl border border-neutral-300">
                     💡 **Tip Pipeline:** Tombol di atas akan mengirim gambar HD ini langsung ke Skybox Converter tanpa terkena batasan ukuran kuota browser.
                   </p>
                 </div>
               ) : (
-                <div className="text-center py-12 text-xs font-mono text-slate-500 bg-slate-950/40 rounded-xl border border-slate-800">
+                <div className="text-center py-12 text-xs font-mono text-neutral-500 bg-[#f3eee3]/40 rounded-xl border border-neutral-300">
                   Opsi download & pipeline akan muncul setelah gambar diproses.
                 </div>
               )}
