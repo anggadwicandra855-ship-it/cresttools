@@ -62,7 +62,7 @@ export default function PrivacyPage() {
               <h2>3. Keamanan Roblox API Key</h2>
             </div>
             <p className="text-slate-300 text-sm leading-relaxed">
-              Semua kunci akses (Roblox Open Cloud API Key) yang Anda masukkan disimpan secara lokal di <code className="bg-slate-800 px-1.5 py-0.5 rounded text-amber-300 font-mono text-xs">localStorage</code> browser Anda. Kunci ini dikirim langsung ke server backend hanya saat proses upload berlangsung dan <strong>tidak pernah disimpan permanen</strong> di database server kami.
+              Semua kunci akses (Roblox Open Cloud API Key) yang Anda masukkan disimpan sementara di <code className="bg-slate-800 px-1.5 py-0.5 rounded text-amber-300 font-mono text-xs">sessionStorage</code> browser Anda dan terhapus saat tab ditutup. Kunci ini dikirim langsung ke server backend hanya saat proses upload berlangsung dan <strong>tidak pernah disimpan permanen</strong> di database server kami.
             </p>
           </div>
 

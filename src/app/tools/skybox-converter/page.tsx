@@ -38,6 +38,7 @@ import {
   XCircle,
   AlertTriangle,
 } from "lucide-react";
+import { loadRobloxCredentials } from "@/lib/robloxCredentials";
 
 interface SkyboxPreset {
   id: string;
@@ -405,15 +406,12 @@ export default function SkyboxConverterPage() {
     const targetFaces = getTargetFaces();
     if (!targetFaces) return;
 
-    const savedCreds = localStorage.getItem("crest_roblox_credentials");
-    if (!savedCreds) {
-      alert("Atur API Key & User/Group ID di menu Pengaturan dulu ya, Bree!");
-      return;
-    }
-
-    const creds = JSON.parse(savedCreds);
-    if (!creds.apiKey || !creds.creatorId) {
-      alert("Credentials Roblox belum lengkap. Cek /settings dulu!");
+    const creds = loadRobloxCredentials();
+    if (!creds) {
+      alert(
+        "API Key Roblox belum ada di sesi ini. Buka Pengaturan dan isi lagi ya, Bree. " +
+          "Demi keamanan, key sekarang hanya disimpan selama tab ini terbuka.",
+      );
       return;
     }
 

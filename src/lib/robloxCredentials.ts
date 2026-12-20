@@ -1,6 +1,7 @@
 // Kredensial Roblox (API key) untuk upload otomatis.
-// Disimpan di localStorage browser. Metode ini SEMENTARA dan akan diganti
-// login Roblox (OAuth). Dipisah dari page.tsx supaya aman dari aturan export Next.js.
+// Disimpan hanya di sessionStorage: hilang saat tab/browser ditutup.
+// Metode ini SEMENTARA dan akan diganti login Roblox (OAuth).
+// Dipisah dari page.tsx supaya aman dari aturan export Next.js.
 
 export interface RobloxCredentials {
   apiKey: string;
@@ -10,11 +11,13 @@ export interface RobloxCredentials {
 
 export const ROBLOX_CREDENTIALS_KEY = "crest_roblox_credentials";
 
-/** Baca kredensial dari localStorage. Balikin null kalau belum lengkap. */
+/** Baca kredensial dari sessionStorage. Balikin null kalau belum lengkap. */
 export const loadRobloxCredentials = (): RobloxCredentials | null => {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(ROBLOX_CREDENTIALS_KEY);
+    // Bersihkan sisa penyimpanan lama yang persisten.
+    localStorage.removeItem(ROBLOX_CREDENTIALS_KEY);
+    const raw = sessionStorage.getItem(ROBLOX_CREDENTIALS_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<RobloxCredentials>;
     if (!parsed.apiKey || !parsed.creatorId) return null;
@@ -29,9 +32,11 @@ export const loadRobloxCredentials = (): RobloxCredentials | null => {
 };
 
 export const saveRobloxCredentials = (creds: RobloxCredentials) => {
-  localStorage.setItem(ROBLOX_CREDENTIALS_KEY, JSON.stringify(creds));
+  localStorage.removeItem(ROBLOX_CREDENTIALS_KEY);
+  sessionStorage.setItem(ROBLOX_CREDENTIALS_KEY, JSON.stringify(creds));
 };
 
 export const clearRobloxCredentials = () => {
   localStorage.removeItem(ROBLOX_CREDENTIALS_KEY);
+  sessionStorage.removeItem(ROBLOX_CREDENTIALS_KEY);
 };
