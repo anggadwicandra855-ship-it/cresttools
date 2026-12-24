@@ -142,7 +142,7 @@ async function fetchUpstream(url: string): Promise<Response> {
   return fetch(url, {
     headers: {
       Accept: "application/json",
-      "User-Agent": "CrestTools/1.0 (+https://cresttools.vercel.app)",
+      "User-Agent": "CrestTools/1.0 (+https://cresttools.my.id)",
     },
     cache: "no-store",
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
