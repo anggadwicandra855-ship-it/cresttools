@@ -28,26 +28,6 @@ function AuthErrorNotice() {
   );
 }
 
-/**
- * Pesan generik saat callback OAuth gagal (?error=auth-failed).
- * Detail error internal sengaja tidak ditampilkan ke user.
- * Dipisah jadi komponen sendiri karena useSearchParams butuh
- * Suspense boundary saat prerender (lihat docs Next versi terpasang).
- */
-function AuthErrorNotice() {
-  const searchParams = useSearchParams();
-  if (searchParams.get("error") !== "auth-failed") return null;
-  return (
-    <div
-      role="alert"
-      className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300"
-    >
-      Login gagal atau dibatalkan. Coba lagi ya, dan pastikan kamu menyelesaikan
-      proses masuk di Google/Discord sampai tuntas.
-    </div>
-  );
-}
-
 export default function LoginPage() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
