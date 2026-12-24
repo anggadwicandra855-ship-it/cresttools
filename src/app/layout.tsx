@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
+import { SITE_URL } from "@/lib/siteUrl";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,18 +15,11 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Base URL buat metadata (OG, dsb). Bisa di-override lewat env NEXT_PUBLIC_SITE_URL.
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ??
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : "http://localhost:3000");
-
 const siteDescription =
-  "Tools Roblox tanpa ribet: Skybox Converter 3D, Robux Tax Calculator, Lua Formatter, Color3, dan lainnya. Langsung dari browser.";
+  "Tools Roblox tanpa ribet: Skybox Converter 3D, Asset ID Extractor, Robux Tax Calculator, Lua Formatter, dan Color3. Langsung dari browser.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "CrestTools — Tools untuk Developer Roblox",
     template: "%s · CrestTools",
@@ -34,6 +28,7 @@ export const metadata: Metadata = {
   applicationName: "CrestTools",
   openGraph: {
     type: "website",
+    url: SITE_URL,
     siteName: "CrestTools",
     title: "CrestTools — Tools untuk Developer Roblox",
     description: siteDescription,
