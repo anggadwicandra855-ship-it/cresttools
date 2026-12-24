@@ -13,7 +13,7 @@ import {
   Bot,
   RefreshCw,
   Film,
-  UserSearch,
+  ScanSearch,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -87,13 +87,14 @@ export const TOOLS: ToolItem[] = [
     status: "live",
   },
   {
-    id: "roblox-lookup",
-    title: "Roblox User & Group Lookup",
-    short: "Cari akun, aset, dan grup",
-    description: "Pencarian informasi detail akun, kepemilikan aset, dan ID grup secara instan.",
+    id: "asset-id-extractor",
+    title: "Asset ID Extractor",
+    short: "Link asset ke ID bersih + decal ke Image ID",
+    description:
+      "Tempel link Creator Store, catalog, atau rbxassetid:// jadi ID bersih siap pakai. Decal sekalian dikonversi ke Image ID di dalamnya biar nggak blank di ImageLabel.",
     category: "Utility",
-    icon: UserSearch,
-    href: "/tools/roblox-lookup",
+    icon: ScanSearch,
+    href: "/tools/asset-id-extractor",
     status: "live",
   },
 
