@@ -21,6 +21,13 @@ export async function GET(request: Request) {
   const code = searchParams.get("code");
   const next = safeNextPath(searchParams.get("next"));
 
+  // Provider (Google/Discord via Supabase) bisa mengembalikan error di query,
+  // mis. user membatalkan consent. Jangan teruskan error_description ke user
+  // atau log; cukup arahkan ke login dengan pesan generik.
+  if (searchParams.get("error")) {
+    return NextResponse.redirect(`${origin}/login?error=auth-failed`);
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
