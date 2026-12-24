@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Film,
   ScanSearch,
+  ShieldCheck,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -95,6 +96,17 @@ export const TOOLS: ToolItem[] = [
     category: "Utility",
     icon: ScanSearch,
     href: "/tools/asset-id-extractor",
+    status: "live",
+  },
+  {
+    id: "rbxmx-inspector",
+    title: "RBXMX Inspector",
+    short: "Scan backdoor model .rbxmx",
+    description:
+      "Bedah isi file .rbxmx: tree instance, property, dan scan pola backdoor di semua script-nya. 100% di browser, file kamu tidak naik server.",
+    category: "Scripting",
+    icon: ShieldCheck,
+    href: "/tools/rbxmx-inspector",
     status: "live",
   },
 
