@@ -1,11 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, Mail, User, Sparkles, Eye, EyeOff } from "lucide-react";
 import VeroMascot from "@/components/brand/VeroMascot";
+
+/**
+ * Pesan generik saat callback OAuth gagal (?error=auth-failed).
+ * Detail error internal sengaja tidak ditampilkan ke user.
+ * Dipisah jadi komponen sendiri karena useSearchParams butuh
+ * Suspense boundary saat prerender (lihat docs Next versi terpasang).
+ */
+function AuthErrorNotice() {
+  const searchParams = useSearchParams();
+  if (searchParams.get("error") !== "auth-failed") return null;
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border-2 border-[#171717] bg-red-100 px-4 py-3 text-xs leading-relaxed text-red-800"
+    >
+      Login gagal atau dibatalkan. Coba lagi ya, dan pastikan kamu menyelesaikan
+      proses masuk di Google/Discord sampai tuntas.
+    </div>
+  );
+}
 
 export default function LoginPage() {
   const [isSignUp, setIsSignUp] = useState(false);
@@ -30,12 +51,15 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: {
-        redirectTo: `${window.location.origin}`,
+        // Wajib ke route handler /auth/callback supaya code PKCE ditukar
+        // jadi session di server. Kalau diarahkan ke root, code tidak
+        // pernah ditukar dan login gagal.
+        redirectTo: `${window.location.origin}/auth/callback?next=/profile`,
       },
     });
 
     if (error) {
-      alert(`Gagal login: ${error.message}`);
+      alert("Gagal memulai login. Coba lagi sebentar lagi ya.");
     }
   };
 
@@ -117,6 +141,9 @@ export default function LoginPage() {
 
         {/* Panel Sisi Kanan: Form Input & Social Auth */}
         <div className="p-6 sm:p-10 flex flex-col justify-between space-y-6">
+          <Suspense fallback={null}>
+            <AuthErrorNotice />
+          </Suspense>
           <AnimatePresence mode="wait">
             <motion.div
               key={isSignUp ? "signup-form" : "login-form"}
