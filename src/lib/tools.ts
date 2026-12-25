@@ -9,12 +9,12 @@ import {
   Box,
   Image as ImageIcon,
   Music,
-  Sliders,
   Bot,
   RefreshCw,
   Film,
   ScanSearch,
   ShieldCheck,
+  AudioLines,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -110,6 +110,18 @@ export const TOOLS: ToolItem[] = [
     status: "live",
   },
 
+  {
+    id: "audio-editor",
+    title: "Audio Editor",
+    short: "Trim, pitch, speed, export MP3/OGG/WAV",
+    description:
+      "Edit audio full di browser: trim, fade, gain, normalize, speed dan pitch terpisah, waveform preview, lalu export WAV/MP3/OGG. File tidak naik server.",
+    category: "Audio",
+    icon: AudioLines,
+    href: "/tools/audio-editor",
+    status: "live",
+  },
+
   // ---------- Segera hadir ----------
   {
     id: "gui-builder-ai",
@@ -158,16 +170,6 @@ export const TOOLS: ToolItem[] = [
     description: "Pemrosesan audio agar sesuai dengan standar durasi dan hak cipta Roblox.",
     category: "Audio",
     icon: Music,
-    href: "",
-    status: "soon",
-  },
-  {
-    id: "audio-alter",
-    title: "Audio Alter & Pitcher",
-    short: "Ubah pitch, kecepatan, volume",
-    description: "Modifikasi pitch, kecepatan, dan volume untuk efek suara (SFX) Roblox.",
-    category: "Audio",
-    icon: Sliders,
     href: "",
     status: "soon",
   },
