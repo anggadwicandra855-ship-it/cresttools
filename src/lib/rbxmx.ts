@@ -714,6 +714,83 @@ function obfuscationFindings(
   return findings;
 }
 
+/**
+ * Scan satu Source script dengan aturan yang sama persis untuk mode file
+ * (.rbxmx) dan mode tempel script. Temuan kontekstual file (script
+ * tersembunyi, nama kosong, LinkedSource) ditangani pemanggil, bukan di sini.
+ */
+export function scanScriptSource(
+  source: string,
+  base: Omit<
+    ScanFinding,
+    "patternId" | "severity" | "title" | "explanation" | "line" | "excerpt"
+  >,
+): ScanFinding[] {
+  if (source.trim().length === 0) return [];
+  const findings: ScanFinding[] = [];
+  for (const rule of SOURCE_RULES) {
+    const match = rule.regex.exec(source);
+    if (!match) continue;
+    const { line, excerpt } = lineOf(source, match.index);
+    findings.push({
+      ...base,
+      patternId: rule.id,
+      severity: rule.severity,
+      title: rule.title,
+      explanation: rule.explanation,
+      line,
+      excerpt,
+    });
+  }
+  findings.push(...obfuscationFindings(source, base));
+  findings.sort(
+    (a, b) =>
+      SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
+      (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER),
+  );
+  return findings;
+}
+
+export interface PastedScriptReport {
+  findings: ScanFinding[];
+  verdict: Verdict;
+  counts: Record<Severity, number>;
+  className: string;
+  name: string;
+  sourceLines: number;
+}
+
+/**
+ * Scan script hasil tempelan user (mode "Tempel Script").
+ * Nama kosong diganti nama netral dan tidak menghasilkan temuan info
+ * "nama kosong" — di mode ini nama memang opsional.
+ */
+export function scanPastedScript(
+  source: string,
+  className: string,
+  name?: string,
+): PastedScriptReport {
+  const displayName = name?.trim() ? name.trim() : "Script tempelan";
+  const findings = scanScriptSource(source, {
+    instanceId: 0,
+    className,
+    name: displayName,
+    path: displayName,
+  });
+  const counts: Record<Severity, number> = { bahaya: 0, "hati-hati": 0, info: 0 };
+  for (const finding of findings) counts[finding.severity] += 1;
+  const verdict: Verdict =
+    counts.bahaya > 0 ? "bahaya" : counts["hati-hati"] > 0 ? "hati-hati" : "aman";
+  return {
+    findings,
+    verdict,
+    counts,
+    className,
+    name: displayName,
+    sourceLines: source.length === 0 ? 0 : source.split("\n").length,
+  };
+}
+
 export function scanRbxmx(doc: RbxmxDocument): ScanReport {
   const findings: ScanFinding[] = [];
   const parentClassOf = new Map<number, string>();
@@ -775,24 +852,7 @@ export function scanRbxmx(doc: RbxmxDocument): ScanReport {
     }
 
     const source = inst.scriptSource ?? "";
-    if (source.trim().length === 0) continue;
-
-    for (const rule of SOURCE_RULES) {
-      const match = rule.regex.exec(source);
-      if (!match) continue;
-      const { line, excerpt } = lineOf(source, match.index);
-      findings.push({
-        ...base,
-        patternId: rule.id,
-        severity: rule.severity,
-        title: rule.title,
-        explanation: rule.explanation,
-        line,
-        excerpt,
-      });
-    }
-
-    findings.push(...obfuscationFindings(source, base));
+    findings.push(...scanScriptSource(source, base));
   }
 
   findings.sort(
