@@ -35,7 +35,11 @@ const scope = self as unknown as WorkerScope;
 scope.onmessage = (event) => {
   const { id, sampleRate, channels, options } = event.data;
   try {
-    const result = processAudio({ sampleRate, channels }, options);
+    // Channel yang sampai sini adalah salinan region trim yang di-transfer
+    // khusus buat render ini, jadi aman dimutasi di tempat (hemat salinan).
+    const result = processAudio({ sampleRate, channels }, options, {
+      inputOwned: true,
+    });
     // Transfer buffer hasil biar tidak disalin ulang ke main thread.
     scope.postMessage(
       { id, ok: true, result },

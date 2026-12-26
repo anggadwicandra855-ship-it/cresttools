@@ -39,7 +39,12 @@ import type {
 } from "@/lib/audioRenderWorker";
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const LONG_DURATION_SEC = 600;
+// Di atas ini decode mentahnya saja sudah >200 MiB dan tab rawan crash,
+// jadi ditolak jujur di depan daripada crash pas play.
+const MAX_DURATION_SEC = 600;
+// Render sebesar ini worker-nya di-terminate setelah selesai biar heap
+// worker (bekas intermediate WSOLA) benar-benar dilepas browser.
+const LARGE_RENDER_BYTES = 32 * 1024 * 1024;
 const MP3_SAMPLE_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
 // Slider digeser terus-menerus; tunggu sebentar setelah berhenti baru render.
 const LIVE_APPLY_DEBOUNCE_MS = 400;
@@ -103,7 +108,13 @@ export default function AudioEditorPage() {
   const [applyState, setApplyState] = useState<"pending" | "applying" | null>(null);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("mp3");
   const [bitrate, setBitrate] = useState<Mp3Bitrate>(192);
-  const [renderStats, setRenderStats] = useState<ProcessResult | null>(null);
+  // Statistik saja, JANGAN simpan ProcessResult-nya: itu menahan satu
+  // salinan penuh lagu di memori cuma buat label.
+  const [renderStats, setRenderStats] = useState<{
+    durationSec: number;
+    peak: number;
+    clippedSamples: number;
+  } | null>(null);
   const [positionSec, setPositionSec] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -121,7 +132,8 @@ export default function AudioEditorPage() {
   const audioRef = useRef<LoadedAudio | null>(null);
   // Buffer yang sedang/terakhir diputar + setting yang dipakai me-render-nya,
   // buat memetakan jam playback balik ke posisi asli.
-  const currentBufferRef = useRef<{ result: ProcessResult; settings: ProcessOptions } | null>(null);
+  // Durasi + setting saja, bukan result-nya (alasan memori yang sama).
+  const currentBufferRef = useRef<{ durationSec: number; settings: ProcessOptions } | null>(null);
   const renderCacheRef = useRef<{ key: string; result: ProcessResult } | null>(null);
   const renderedKeyRef = useRef<string | null>(null);
   const hasPreviewRef = useRef(false);
@@ -136,7 +148,10 @@ export default function AudioEditorPage() {
   const workerRef = useRef<Worker | null>(null);
   const workerBrokenRef = useRef(false);
   const workerPendingRef = useRef(
-    new Map<number, { resolve: (r: ProcessResult) => void; reject: (e: Error) => void }>(),
+    new Map<
+      number,
+      { resolve: (r: ProcessResult) => void; reject: (e: Error) => void; large: boolean }
+    >(),
   );
   const workerSeqRef = useRef(0);
 
@@ -230,12 +245,12 @@ export default function AudioEditorPage() {
   const currentOriginalPos = useCallback((): number => {
     const ctx = audioCtxRef.current;
     const current = currentBufferRef.current;
-    if (playingRef.current && ctx && current && current.result.durationSec > 0) {
+    if (playingRef.current && ctx && current && current.durationSec > 0) {
       let elapsed = startOffsetRef.current + (ctx.currentTime - startedAtRef.current);
       if (loopRef.current) {
-        elapsed = elapsed % current.result.durationSec;
+        elapsed = elapsed % current.durationSec;
       } else {
-        elapsed = Math.min(elapsed, current.result.durationSec);
+        elapsed = Math.min(elapsed, current.durationSec);
       }
       return originalPositionSec(Math.max(0, elapsed), current.settings);
     }
@@ -279,7 +294,11 @@ export default function AudioEditorPage() {
         Math.max(1, result.channels[0].length),
         result.sampleRate,
       );
-      result.channels.forEach((ch, i) => buffer.copyToChannel(ch.slice(), i));
+      // copyToChannel menyalin nilainya ke AudioBuffer; slice() di sini dulu
+      // bikin satu salinan penuh lagu lagi yang langsung jadi sampah.
+      result.channels.forEach((ch, i) =>
+        buffer.copyToChannel(ch as Float32Array<ArrayBuffer>, i),
+      );
 
       const source = ctx.createBufferSource();
       source.buffer = buffer;
@@ -294,7 +313,7 @@ export default function AudioEditorPage() {
       startedAtRef.current = ctx.currentTime;
       startOffsetRef.current = offsetSec;
       originalPosRef.current = clampedPos;
-      currentBufferRef.current = { result, settings: usedSettings };
+      currentBufferRef.current = { durationSec: result.durationSec, settings: usedSettings };
       sourceRef.current = source;
       playingRef.current = true;
       setPlaying(true);
@@ -369,8 +388,8 @@ export default function AudioEditorPage() {
       setSettings({ ...DEFAULT_SETTINGS, trimStartSec: 0, trimEndSec: durationSec });
       setError(null);
       setNotice(
-        durationSec > LONG_DURATION_SEC
-          ? `Durasi file ${formatTime(durationSec)} — cukup panjang. Render jalan di worker jadi halaman tidak freeze, tapi file sebesar ini biasanya perlu dipotong dulu sebelum upload ke mana pun.`
+        durationSec > 180
+          ? `Durasi file ${formatTime(durationSec)} — lagu panjang. Preview/export tetap jalan, tapi memotong trim ke bagian yang kepakai bikin prosesnya jauh lebih ringan.`
           : rawChannels.length > 2
             ? `File aslinya ${rawChannels.length} channel, diringkas ke stereo buat diedit.`
             : null,
@@ -393,9 +412,18 @@ export default function AudioEditorPage() {
         const arrayBuffer = await file.arrayBuffer();
         ctx = new AudioContext();
         const decoded = await ctx.decodeAudioData(arrayBuffer);
+        if (decoded.duration > MAX_DURATION_SEC) {
+          setError(
+            `Durasinya ${formatTime(decoded.duration)}, lewat batas 10 menit. Audio mentah sepanjang itu rawan bikin tab crash, jadi potong dulu di luar ke bagian yang kepakai ya.`,
+          );
+          return;
+        }
+        // Pakai view channel hasil decode apa adanya, jangan di-slice:
+        // slice itu satu salinan penuh lagu (~88 MiB buat 4 menit stereo).
+        // Buffer-nya tetap hidup lewat view ini walau context ditutup.
         const channels: Float32Array[] = [];
         for (let c = 0; c < decoded.numberOfChannels; c++) {
-          channels.push(decoded.getChannelData(c).slice());
+          channels.push(decoded.getChannelData(c));
         }
         loadDecoded(file.name, file.size, decoded.sampleRate, channels);
       } catch {
@@ -429,10 +457,40 @@ export default function AudioEditorPage() {
     loadDecoded("nada-contoh.wav", total * 2, sampleRate, [ch, ch.slice()]);
   }, [loadDecoded]);
 
-  /** Render di Web Worker. Salinan channel di-transfer biar buffer asli
-   *  di halaman tidak ikut ter-detach. */
+  /**
+   * Siapkan salinan HANYA region trim buat di-render. Dulu seluruh lagu
+   * disalin ke worker lalu di-trim di sana; sekarang yang berpindah cuma
+   * region yang kepakai, dan salinan ini milik render (boleh dimutasi
+   * di tempat oleh mesin, tanpa salinan pipeline tambahan).
+   */
+  const prepareTrimmed = useCallback(
+    (target: LoadedAudio, snapshot: ProcessOptions) => {
+      const totalSec = target.durationSec;
+      const trimStart = Math.min(Math.max(0, snapshot.trimStartSec), totalSec);
+      const trimEnd = Math.min(Math.max(trimStart, snapshot.trimEndSec), totalSec);
+      const startSample = Math.round(trimStart * target.sampleRate);
+      const endSample = Math.round(trimEnd * target.sampleRate);
+      const copies = target.channels.map((ch) => ch.slice(startSample, endSample));
+      const options: ProcessOptions = {
+        ...snapshot,
+        trimStartSec: 0,
+        trimEndSec: trimEnd - trimStart,
+      };
+      const bytes = copies.reduce((sum, ch) => sum + ch.byteLength, 0);
+      return { copies, options, bytes };
+    },
+    [],
+  );
+
+  /** Render di Web Worker. Salinan region trim di-transfer biar buffer
+   *  asli di halaman tidak ikut ter-detach. */
   const renderInWorker = useCallback(
-    (target: LoadedAudio, snapshot: ProcessOptions): Promise<ProcessResult> =>
+    (
+      target: LoadedAudio,
+      copies: Float32Array[],
+      options: ProcessOptions,
+      bytes: number,
+    ): Promise<ProcessResult> =>
       new Promise<ProcessResult>((resolve, reject) => {
         if (!workerRef.current) {
           const worker = new Worker(
@@ -445,6 +503,13 @@ export default function AudioEditorPage() {
             workerPendingRef.current.delete(event.data.id);
             if (event.data.ok) pending.resolve(event.data.result);
             else pending.reject(new Error(event.data.error));
+            // Render besar: matikan worker biar heap bekas intermediate
+            // WSOLA dilepas. Render berikutnya bikin worker baru (chunk-nya
+            // sudah ke-cache browser, jadi murah).
+            if (pending.large && workerPendingRef.current.size === 0) {
+              worker.terminate();
+              if (workerRef.current === worker) workerRef.current = null;
+            }
           };
           worker.onerror = () => {
             workerBrokenRef.current = true;
@@ -458,13 +523,16 @@ export default function AudioEditorPage() {
           workerRef.current = worker;
         }
         const id = ++workerSeqRef.current;
-        workerPendingRef.current.set(id, { resolve, reject });
-        const copies = target.channels.map((ch) => ch.slice());
+        workerPendingRef.current.set(id, {
+          resolve,
+          reject,
+          large: bytes > LARGE_RENDER_BYTES,
+        });
         const request: AudioRenderRequest = {
           id,
           sampleRate: target.sampleRate,
           channels: copies,
-          options: snapshot,
+          options,
         };
         workerRef.current.postMessage(
           request,
@@ -485,30 +553,41 @@ export default function AudioEditorPage() {
     ): Promise<ProcessResult | null> => {
       const key = settingsKey(target, snapshot);
       if (renderCacheRef.current?.key === key) return renderCacheRef.current.result;
+      // Lepas hasil render lama SEBELUM render baru mulai. Dulu cache lama
+      // + hasil baru + buffer yang lagi bunyi hidup bersamaan, dan tumpukan
+      // salinan lagu penuh itulah yang bikin tab crash pas play/live-apply.
+      renderCacheRef.current = null;
       const seq = ++renderSeqRef.current;
       setRendering(true);
+      const renderOnMainThread = async (): Promise<ProcessResult> => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        const prepared = prepareTrimmed(target, snapshot);
+        return processAudio(
+          { sampleRate: target.sampleRate, channels: prepared.copies },
+          prepared.options,
+          { inputOwned: true },
+        );
+      };
       try {
         let result: ProcessResult;
         if (workerBrokenRef.current) {
           // Fallback jujur: worker tidak jalan di browser ini.
-          await new Promise((resolve) => setTimeout(resolve, 30));
-          result = processAudio(
-            { sampleRate: target.sampleRate, channels: target.channels },
-            snapshot,
-          );
+          result = await renderOnMainThread();
         } else {
           try {
-            result = await renderInWorker(target, snapshot);
+            const prepared = prepareTrimmed(target, snapshot);
+            result = await renderInWorker(
+              target,
+              prepared.copies,
+              prepared.options,
+              prepared.bytes,
+            );
           } catch {
             workerBrokenRef.current = true;
             setNotice(
               "Worker render tidak jalan di browser ini, jadi prosesnya jalan di halaman utama. Buat file panjang halaman bisa terasa berat sebentar ya.",
             );
-            await new Promise((resolve) => setTimeout(resolve, 30));
-            result = processAudio(
-              { sampleRate: target.sampleRate, channels: target.channels },
-              snapshot,
-            );
+            result = await renderOnMainThread();
           }
         }
         // Hanya render terbaru yang boleh mengisi cache/statistik. Render
@@ -517,14 +596,18 @@ export default function AudioEditorPage() {
         if (renderSeqRef.current === seq && audioRef.current === target) {
           renderCacheRef.current = { key, result };
           renderedKeyRef.current = key;
-          setRenderStats(result);
+          setRenderStats({
+            durationSec: result.durationSec,
+            peak: result.peak,
+            clippedSamples: result.clippedSamples,
+          });
         }
         return result;
       } finally {
         if (renderSeqRef.current === seq) setRendering(false);
       }
     },
-    [renderInWorker],
+    [prepareTrimmed, renderInWorker],
   );
 
   const play = useCallback(
@@ -674,10 +757,10 @@ export default function AudioEditorPage() {
         setError("Hasil proses kosong — cek lagi titik trim-nya ya.");
         return;
       }
-      let bytes: Uint8Array;
+      let blobParts: Uint8Array[];
       let mime: string;
       if (exportFormat === "wav") {
-        bytes = encodeWavPcm16(result);
+        blobParts = [encodeWavPcm16(result)];
         mime = "audio/wav";
       } else {
         // Encoder wasm (~783KB) dimuat malas, hanya saat export MP3/OGG.
@@ -712,18 +795,15 @@ export default function AudioEditorPage() {
           parts.push(encoder.encode(channels.map((c) => c.slice(off, off + chunkSize))).slice());
         }
         parts.push(encoder.finalize().slice());
-        const total = parts.reduce((sum, p) => sum + p.length, 0);
-        bytes = new Uint8Array(total);
-        let offset = 0;
-        for (const part of parts) {
-          bytes.set(part, offset);
-          offset += part.length;
-        }
+        // Langsung jadi Blob per bagian, jangan digabung ke Uint8Array baru:
+        // gabungan itu satu salinan penuh file hasil lagi.
+        blobParts = parts;
         mime = exportFormat === "mp3" ? "audio/mpeg" : "audio/ogg";
       }
 
       const baseName = target.name.replace(/\.[^.]+$/, "").replace(/[^\w\- ]+/g, "").trim() || "audio";
-      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mime });
+      const totalBytes = blobParts.reduce((sum, part) => sum + part.length, 0);
+      const blob = new Blob(blobParts as BlobPart[], { type: mime });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -731,7 +811,7 @@ export default function AudioEditorPage() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       setNotice(
-        `Export ${exportFormat.toUpperCase()} beres: ${link.download} (${formatBytes(bytes.length)}, durasi ${formatTime(result.durationSec)}).`,
+        `Export ${exportFormat.toUpperCase()} beres: ${link.download} (${formatBytes(totalBytes)}, durasi ${formatTime(result.durationSec)}).`,
       );
     } catch {
       setError("Export gagal di browser ini. Coba format WAV, atau file yang lebih pendek.");
