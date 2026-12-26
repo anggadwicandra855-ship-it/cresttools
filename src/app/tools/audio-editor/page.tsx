@@ -28,10 +28,21 @@ import {
   type ProcessResult,
   type WaveformPeak,
 } from "@/lib/audioEditor";
+import {
+  clampOriginalPositionSec,
+  originalPositionSec,
+  processedOffsetSec,
+} from "@/lib/audioPlayback";
+import type {
+  AudioRenderRequest,
+  AudioRenderResponse,
+} from "@/lib/audioRenderWorker";
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const LONG_DURATION_SEC = 600;
 const MP3_SAMPLE_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
+// Slider digeser terus-menerus; tunggu sebentar setelah berhenti baru render.
+const LIVE_APPLY_DEBOUNCE_MS = 400;
 
 type ExportFormat = "wav" | "mp3" | "ogg";
 type Mp3Bitrate = 128 | 192 | 320;
@@ -70,6 +81,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function settingsKey(audio: LoadedAudio, settings: ProcessOptions): string {
+  return `${audio.name}|${audio.sizeBytes}|${audio.sampleRate}|${audio.durationSec.toFixed(3)}|${JSON.stringify(settings)}`;
+}
+
 export default function AudioEditorPage() {
   const [audio, setAudio] = useState<LoadedAudio | null>(null);
   const [settings, setSettings] = useState<ProcessOptions>(DEFAULT_SETTINGS);
@@ -78,7 +93,14 @@ export default function AudioEditorPage() {
   const [dragging, setDragging] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
-  const [busy, setBusy] = useState<"render" | "export" | null>(null);
+  // Render dan export state-nya terpisah. Dulu satu state "busy" dipakai
+  // berdua dan render mengosongkannya di tengah encode, jadi tombol export
+  // aktif lagi dan bisa download dobel.
+  const [rendering, setRendering] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // "pending" = setting berubah, belum diterapkan ke preview.
+  // "applying" = render live-apply lagi jalan di worker.
+  const [applyState, setApplyState] = useState<"pending" | "applying" | null>(null);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("mp3");
   const [bitrate, setBitrate] = useState<Mp3Bitrate>(192);
   const [renderStats, setRenderStats] = useState<ProcessResult | null>(null);
@@ -88,12 +110,42 @@ export default function AudioEditorPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
-  const playTokenRef = useRef(0);
   const startedAtRef = useRef(0);
   const startOffsetRef = useRef(0);
   const rafRef = useRef<number | null>(null);
-  const playheadFracRef = useRef(0);
+  // Posisi dengar dalam detik timeline ASLI (pre-trim/pre-speed).
+  const originalPosRef = useRef(0);
+  const playingRef = useRef(false);
+  const loopRef = useRef(false);
+  const settingsRef = useRef(settings);
+  const audioRef = useRef<LoadedAudio | null>(null);
+  // Buffer yang sedang/terakhir diputar + setting yang dipakai me-render-nya,
+  // buat memetakan jam playback balik ke posisi asli.
+  const currentBufferRef = useRef<{ result: ProcessResult; settings: ProcessOptions } | null>(null);
   const renderCacheRef = useRef<{ key: string; result: ProcessResult } | null>(null);
+  const renderedKeyRef = useRef<string | null>(null);
+  const hasPreviewRef = useRef(false);
+  const userChangedRef = useRef(false);
+  // Token anti-basi: render/apply lama tidak boleh menimpa yang lebih baru,
+  // dan pause/seek/play manual membatalkan restart dari live-apply.
+  const renderSeqRef = useRef(0);
+  const applySeqRef = useRef(0);
+  const intentSeqRef = useRef(0);
+  const playInFlightRef = useRef(false);
+  const exportingRef = useRef(false);
+  const workerRef = useRef<Worker | null>(null);
+  const workerBrokenRef = useRef(false);
+  const workerPendingRef = useRef(
+    new Map<number, { resolve: (r: ProcessResult) => void; reject: (e: Error) => void }>(),
+  );
+  const workerSeqRef = useRef(0);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+  useEffect(() => {
+    audioRef.current = audio;
+  }, [audio]);
 
   const peaks = useMemo<WaveformPeak[]>(
     () => (audio ? computePeaks(audio.channels, 240) : []),
@@ -156,10 +208,9 @@ export default function AudioEditorPage() {
       ctx.fillRect(x, top, Math.max(1, barWidth - 1), Math.max(1, bottom - top));
     });
 
-    // Playhead: posisi hasil proses dipetakan linear ke region trim asli.
-    if (duration > 0 && end > start) {
-      const originalPos = start + playheadFracRef.current * (end - start);
-      const x = (originalPos / duration) * width;
+    // Playhead di posisi asli, langsung dipetakan ke waveform file asli.
+    if (duration > 0) {
+      const x = (originalPosRef.current / duration) * width;
       ctx.fillStyle = "#e11d48";
       ctx.fillRect(x - 1, 0, 2, height);
     }
@@ -175,8 +226,29 @@ export default function AudioEditorPage() {
     return () => window.removeEventListener("resize", onResize);
   }, [drawWaveform]);
 
-  const stopPlayback = useCallback((resetPosition: boolean) => {
-    playTokenRef.current++;
+  /** Posisi asli saat ini; kalau lagi jalan, dihitung dari jam playback. */
+  const currentOriginalPos = useCallback((): number => {
+    const ctx = audioCtxRef.current;
+    const current = currentBufferRef.current;
+    if (playingRef.current && ctx && current && current.result.durationSec > 0) {
+      let elapsed = startOffsetRef.current + (ctx.currentTime - startedAtRef.current);
+      if (loopRef.current) {
+        elapsed = elapsed % current.result.durationSec;
+      } else {
+        elapsed = Math.min(elapsed, current.result.durationSec);
+      }
+      return originalPositionSec(Math.max(0, elapsed), current.settings);
+    }
+    return originalPosRef.current;
+  }, []);
+
+  /** Label posisi selalu dari sumber yang sama: posisi asli dipetakan
+   *  memakai setting TERKINI, denominatornya estimasi setting terkini. */
+  const syncPositionLabel = useCallback((originalPos: number) => {
+    setPositionSec(processedOffsetSec(originalPos, settingsRef.current));
+  }, []);
+
+  const stopSource = useCallback(() => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     if (sourceRef.current) {
@@ -189,24 +261,103 @@ export default function AudioEditorPage() {
       sourceRef.current.disconnect();
       sourceRef.current = null;
     }
+    playingRef.current = false;
     setPlaying(false);
-    if (resetPosition) {
-      playheadFracRef.current = 0;
-      startOffsetRef.current = 0;
-      setPositionSec(0);
-      drawWaveform();
-    }
-  }, [drawWaveform]);
+  }, []);
 
-  useEffect(() => () => stopPlayback(false), [stopPlayback]);
+  const startSource = useCallback(
+    (result: ProcessResult, usedSettings: ProcessOptions, originalPos: number) => {
+      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+        audioCtxRef.current = new AudioContext();
+      }
+      const ctx = audioCtxRef.current;
+      void ctx.resume();
+      stopSource();
+
+      const buffer = ctx.createBuffer(
+        result.channels.length,
+        Math.max(1, result.channels[0].length),
+        result.sampleRate,
+      );
+      result.channels.forEach((ch, i) => buffer.copyToChannel(ch.slice(), i));
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = loopRef.current;
+      source.connect(ctx.destination);
+
+      const clampedPos = clampOriginalPositionSec(originalPos, usedSettings);
+      const offsetSec = Math.min(
+        processedOffsetSec(clampedPos, usedSettings),
+        Math.max(0, result.durationSec - 0.01),
+      );
+      startedAtRef.current = ctx.currentTime;
+      startOffsetRef.current = offsetSec;
+      originalPosRef.current = clampedPos;
+      currentBufferRef.current = { result, settings: usedSettings };
+      sourceRef.current = source;
+      playingRef.current = true;
+      setPlaying(true);
+      hasPreviewRef.current = true;
+      syncPositionLabel(clampedPos);
+
+      source.onended = () => {
+        if (sourceRef.current !== source || loopRef.current) return;
+        // Selesai natural: balik ke awal region trim.
+        stopSource();
+        originalPosRef.current = settingsRef.current.trimStartSec;
+        syncPositionLabel(originalPosRef.current);
+        drawWaveform();
+      };
+      source.start(0, offsetSec);
+
+      let lastTextUpdate = 0;
+      const tick = () => {
+        if (sourceRef.current !== source) return;
+        const pos = currentOriginalPos();
+        originalPosRef.current = pos;
+        drawWaveform();
+        if (ctx.currentTime - lastTextUpdate > 0.25) {
+          lastTextUpdate = ctx.currentTime;
+          syncPositionLabel(pos);
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [currentOriginalPos, drawWaveform, stopSource, syncPositionLabel],
+  );
+
+  // Bersihkan worker + context pas halaman ditinggal.
+  useEffect(
+    () => () => {
+      stopSource();
+      workerRef.current?.terminate();
+      workerRef.current = null;
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        void audioCtxRef.current.close().catch(() => undefined);
+      }
+    },
+    [stopSource],
+  );
 
   const loadDecoded = useCallback(
     (name: string, sizeBytes: number, sampleRate: number, rawChannels: Float32Array[]) => {
-      stopPlayback(true);
+      stopSource();
+      renderSeqRef.current++;
+      applySeqRef.current++;
+      intentSeqRef.current++;
       const channels = downmixToStereo(rawChannels);
       const durationSec = (channels[0]?.length ?? 0) / sampleRate;
       renderCacheRef.current = null;
+      renderedKeyRef.current = null;
+      currentBufferRef.current = null;
+      hasPreviewRef.current = false;
+      userChangedRef.current = false;
+      originalPosRef.current = 0;
       setRenderStats(null);
+      setApplyState(null);
+      setPositionSec(0);
       setAudio({
         name,
         sizeBytes,
@@ -219,13 +370,13 @@ export default function AudioEditorPage() {
       setError(null);
       setNotice(
         durationSec > LONG_DURATION_SEC
-          ? `Durasi file ${formatTime(durationSec)} — cukup panjang. Proses pitch/speed bisa makan waktu beberapa detik, dan file sebesar ini biasanya perlu dipotong dulu sebelum upload ke mana pun.`
+          ? `Durasi file ${formatTime(durationSec)} — cukup panjang. Render jalan di worker jadi halaman tidak freeze, tapi file sebesar ini biasanya perlu dipotong dulu sebelum upload ke mana pun.`
           : rawChannels.length > 2
             ? `File aslinya ${rawChannels.length} channel, diringkas ke stereo buat diedit.`
             : null,
       );
     },
-    [stopPlayback],
+    [stopSource],
   );
 
   const handleFile = useCallback(
@@ -237,11 +388,11 @@ export default function AudioEditorPage() {
         );
         return;
       }
+      let ctx: AudioContext | null = null;
       try {
         const arrayBuffer = await file.arrayBuffer();
-        const ctx = new AudioContext();
+        ctx = new AudioContext();
         const decoded = await ctx.decodeAudioData(arrayBuffer);
-        await ctx.close();
         const channels: Float32Array[] = [];
         for (let c = 0; c < decoded.numberOfChannels; c++) {
           channels.push(decoded.getChannelData(c).slice());
@@ -251,6 +402,9 @@ export default function AudioEditorPage() {
         setError(
           "Browser kamu tidak bisa membaca file ini. Format yang umumnya didukung: MP3, WAV, OGG, M4A/AAC, FLAC (tergantung browser). Coba convert dulu ke MP3/WAV, atau pakai browser lain.",
         );
+      } finally {
+        // Tutup juga kalau decode gagal, browser membatasi jumlah context.
+        if (ctx) void ctx.close().catch(() => undefined);
       }
     },
     [loadDecoded],
@@ -275,117 +429,247 @@ export default function AudioEditorPage() {
     loadDecoded("nada-contoh.wav", total * 2, sampleRate, [ch, ch.slice()]);
   }, [loadDecoded]);
 
-  const renderProcessed = useCallback(async (): Promise<ProcessResult | null> => {
-    if (!audio) return null;
-    const key = `${audio.name}|${audio.sizeBytes}|${JSON.stringify(settings)}`;
-    if (renderCacheRef.current?.key === key) return renderCacheRef.current.result;
-    setBusy("render");
-    // Kasih kesempatan UI menggambar status "memproses" sebelum kerja berat.
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    try {
-      const result = processAudio(
-        { sampleRate: audio.sampleRate, channels: audio.channels },
-        settings,
-      );
-      renderCacheRef.current = { key, result };
-      setRenderStats(result);
-      return result;
-    } finally {
-      setBusy(null);
-    }
-  }, [audio, settings]);
+  /** Render di Web Worker. Salinan channel di-transfer biar buffer asli
+   *  di halaman tidak ikut ter-detach. */
+  const renderInWorker = useCallback(
+    (target: LoadedAudio, snapshot: ProcessOptions): Promise<ProcessResult> =>
+      new Promise<ProcessResult>((resolve, reject) => {
+        if (!workerRef.current) {
+          const worker = new Worker(
+            new URL("../../../lib/audioRenderWorker.ts", import.meta.url),
+            { type: "module" },
+          );
+          worker.onmessage = (event: MessageEvent<AudioRenderResponse>) => {
+            const pending = workerPendingRef.current.get(event.data.id);
+            if (!pending) return;
+            workerPendingRef.current.delete(event.data.id);
+            if (event.data.ok) pending.resolve(event.data.result);
+            else pending.reject(new Error(event.data.error));
+          };
+          worker.onerror = () => {
+            workerBrokenRef.current = true;
+            workerPendingRef.current.forEach((pending) =>
+              pending.reject(new Error("Worker render error.")),
+            );
+            workerPendingRef.current.clear();
+            worker.terminate();
+            if (workerRef.current === worker) workerRef.current = null;
+          };
+          workerRef.current = worker;
+        }
+        const id = ++workerSeqRef.current;
+        workerPendingRef.current.set(id, { resolve, reject });
+        const copies = target.channels.map((ch) => ch.slice());
+        const request: AudioRenderRequest = {
+          id,
+          sampleRate: target.sampleRate,
+          channels: copies,
+          options: snapshot,
+        };
+        workerRef.current.postMessage(
+          request,
+          copies.map((ch) => ch.buffer as ArrayBuffer),
+        );
+      }),
+    [],
+  );
+
+  /**
+   * Render setting tertentu (snapshot, bukan state yang bisa berubah di
+   * tengah jalan). Tidak menyentuh state export sama sekali.
+   */
+  const renderProcessed = useCallback(
+    async (
+      target: LoadedAudio,
+      snapshot: ProcessOptions,
+    ): Promise<ProcessResult | null> => {
+      const key = settingsKey(target, snapshot);
+      if (renderCacheRef.current?.key === key) return renderCacheRef.current.result;
+      const seq = ++renderSeqRef.current;
+      setRendering(true);
+      try {
+        let result: ProcessResult;
+        if (workerBrokenRef.current) {
+          // Fallback jujur: worker tidak jalan di browser ini.
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          result = processAudio(
+            { sampleRate: target.sampleRate, channels: target.channels },
+            snapshot,
+          );
+        } else {
+          try {
+            result = await renderInWorker(target, snapshot);
+          } catch {
+            workerBrokenRef.current = true;
+            setNotice(
+              "Worker render tidak jalan di browser ini, jadi prosesnya jalan di halaman utama. Buat file panjang halaman bisa terasa berat sebentar ya.",
+            );
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            result = processAudio(
+              { sampleRate: target.sampleRate, channels: target.channels },
+              snapshot,
+            );
+          }
+        }
+        // Hanya render terbaru yang boleh mengisi cache/statistik. Render
+        // basi tetap dikembalikan ke pemanggilnya, tapi pemanggil wajib
+        // cek tokennya sendiri sebelum memakai buat playback.
+        if (renderSeqRef.current === seq && audioRef.current === target) {
+          renderCacheRef.current = { key, result };
+          renderedKeyRef.current = key;
+          setRenderStats(result);
+        }
+        return result;
+      } finally {
+        if (renderSeqRef.current === seq) setRendering(false);
+      }
+    },
+    [renderInWorker],
+  );
 
   const play = useCallback(
-    async (fromFrac?: number) => {
-      const result = await renderProcessed();
-      if (!result || result.durationSec <= 0) return;
-      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-        audioCtxRef.current = new AudioContext();
+    async (fromOriginalPos?: number) => {
+      const target = audioRef.current;
+      if (!target || playInFlightRef.current || exportingRef.current) return;
+      playInFlightRef.current = true;
+      const intent = ++intentSeqRef.current;
+      try {
+        const snapshot = settingsRef.current;
+        const result = await renderProcessed(target, snapshot);
+        if (!result || result.durationSec <= 0) return;
+        // User pause/ganti file/seek selama render: jangan maksa bunyi.
+        if (intentSeqRef.current !== intent || audioRef.current !== target) return;
+        const pos = fromOriginalPos ?? currentOriginalPos();
+        startSource(result, snapshot, pos);
+        setApplyState(null);
+      } finally {
+        playInFlightRef.current = false;
       }
-      const ctx = audioCtxRef.current;
-      await ctx.resume();
-      stopPlayback(false);
-
-      const buffer = ctx.createBuffer(
-        result.channels.length,
-        result.channels[0].length,
-        result.sampleRate,
-      );
-      result.channels.forEach((ch, i) => buffer.copyToChannel(ch.slice(), i));
-
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = loop;
-      source.connect(ctx.destination);
-
-      const offsetFrac = fromFrac ?? playheadFracRef.current;
-      const offsetSec = Math.min(offsetFrac, 0.999) * result.durationSec;
-      const token = ++playTokenRef.current;
-      startedAtRef.current = ctx.currentTime;
-      startOffsetRef.current = offsetSec;
-      sourceRef.current = source;
-      setPlaying(true);
-      source.onended = () => {
-        if (playTokenRef.current === token && !loop) stopPlayback(true);
-      };
-      source.start(0, offsetSec);
-
-      let lastTextUpdate = 0;
-      const tick = () => {
-        if (playTokenRef.current !== token) return;
-        const elapsed = ctx.currentTime - startedAtRef.current + startOffsetRef.current;
-        const frac = loop
-          ? (elapsed / result.durationSec) % 1
-          : Math.min(1, elapsed / result.durationSec);
-        playheadFracRef.current = frac;
-        drawWaveform();
-        if (ctx.currentTime - lastTextUpdate > 0.25) {
-          lastTextUpdate = ctx.currentTime;
-          setPositionSec(frac * result.durationSec);
-        }
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
     },
-    [drawWaveform, loop, renderProcessed, stopPlayback],
+    [currentOriginalPos, renderProcessed, startSource],
   );
 
   const pause = useCallback(() => {
-    const ctx = audioCtxRef.current;
-    if (ctx && renderCacheRef.current) {
-      const elapsed = ctx.currentTime - startedAtRef.current + startOffsetRef.current;
-      const duration = renderCacheRef.current.result.durationSec;
-      const frac = loop ? (elapsed / duration) % 1 : Math.min(1, elapsed / duration);
-      playheadFracRef.current = frac;
-      setPositionSec(frac * duration);
-    }
-    stopPlayback(false);
+    intentSeqRef.current++;
+    originalPosRef.current = currentOriginalPos();
+    stopSource();
+    syncPositionLabel(originalPosRef.current);
     drawWaveform();
-  }, [drawWaveform, loop, stopPlayback]);
+  }, [currentOriginalPos, drawWaveform, stopSource, syncPositionLabel]);
+
+  /** "Dari awal" = restart beneran dari awal region trim, bukan stop. */
+  const restartFromStart = useCallback(() => {
+    void play(settingsRef.current.trimStartSec);
+  }, [play]);
+
+  const toggleLoop = useCallback(() => {
+    setLoop((prev) => {
+      const next = !prev;
+      loopRef.current = next;
+      // Berlaku langsung ke source yang lagi jalan, bukan play berikutnya.
+      if (sourceRef.current) sourceRef.current.loop = next;
+      return next;
+    });
+  }, []);
+
+  const seekToOriginalPos = useCallback(
+    (originalPos: number) => {
+      const target = audioRef.current;
+      if (!target) return;
+      const clamped = clampOriginalPositionSec(originalPos, settingsRef.current);
+      originalPosRef.current = clamped;
+      syncPositionLabel(clamped);
+      drawWaveform();
+      if (playingRef.current) void play(clamped);
+    },
+    [drawWaveform, play, syncPositionLabel],
+  );
 
   const seekFromCanvas = (event: React.MouseEvent<HTMLCanvasElement>) => {
     if (!audio) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const frac = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    const originalPos = frac * audio.durationSec;
-    const trimDur = settings.trimEndSec - settings.trimStartSec;
-    if (trimDur <= 0) return;
-    const processedFrac = Math.min(
-      1,
-      Math.max(0, (originalPos - settings.trimStartSec) / trimDur),
-    );
-    playheadFracRef.current = processedFrac;
-    setPositionSec(processedFrac * outputDuration);
-    drawWaveform();
-    if (playing) void play(processedFrac);
+    seekToOriginalPos(frac * audio.durationSec);
   };
 
+  const seekFromKeyboard = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (!audio) return;
+    const step = event.shiftKey ? 1 : 5;
+    const pos = currentOriginalPos();
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      seekToOriginalPos(pos + step);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      seekToOriginalPos(pos - step);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      seekToOriginalPos(settingsRef.current.trimStartSec);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      seekToOriginalPos(settingsRef.current.trimEndSec);
+    }
+  };
+
+  // Live-apply: setting berubah saat preview sudah pernah bunyi (lagi jalan
+  // atau pause di tengah) -> debounce, render ulang di worker, lalu restart
+  // dari posisi musikal yang sama. Buffer lama tetap bunyi selama render,
+  // jadi tidak ada jeda/freeze. Ini perbaikan inti bug "slider visual doang".
+  useEffect(() => {
+    const target = audioRef.current;
+    if (!target || !audio) return;
+    const key = settingsKey(target, settings);
+    if (renderedKeyRef.current === key) {
+      setApplyState(null);
+      return;
+    }
+    if (!userChangedRef.current) return;
+    if (!hasPreviewRef.current) {
+      // Belum pernah diputar: tidak perlu render, cukup tandai berubah.
+      setApplyState("pending");
+      return;
+    }
+    setApplyState("pending");
+    const applySeq = ++applySeqRef.current;
+    const intentAtSchedule = intentSeqRef.current;
+    const timer = setTimeout(() => {
+      void (async () => {
+        setApplyState("applying");
+        const snapshot = settingsRef.current;
+        const result = await renderProcessed(target, snapshot);
+        if (applySeqRef.current !== applySeq || audioRef.current !== target) return;
+        setApplyState(null);
+        if (!result || result.durationSec <= 0) return;
+        if (playingRef.current && intentSeqRef.current === intentAtSchedule) {
+          // Posisi diambil SEKARANG (bukan pas slider digeser) biar titik
+          // musikalnya nyambung terus.
+          startSource(result, snapshot, currentOriginalPos());
+        } else if (!playingRef.current) {
+          // Pause: cukup jepit posisi ke region baru, play berikutnya
+          // langsung pakai render ini dari cache.
+          originalPosRef.current = clampOriginalPositionSec(
+            originalPosRef.current,
+            snapshot,
+          );
+          syncPositionLabel(originalPosRef.current);
+          drawWaveform();
+        }
+      })();
+    }, LIVE_APPLY_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [audio, currentOriginalPos, drawWaveform, renderProcessed, settings, startSource, syncPositionLabel]);
+
   const exportAudio = async () => {
-    if (!audio || busy) return;
-    setBusy("export");
+    const target = audioRef.current;
+    // Guard sinkron: klik dobel tidak akan pernah menghasilkan dua download,
+    // dan render di dalam export tidak bisa mengaktifkan tombol lagi.
+    if (!target || exportingRef.current) return;
+    exportingRef.current = true;
+    setExporting(true);
     setError(null);
     try {
-      const result = await renderProcessed();
+      const snapshot = settingsRef.current;
+      const result = await renderProcessed(target, snapshot);
       if (!result || result.durationSec <= 0) {
         setError("Hasil proses kosong — cek lagi titik trim-nya ya.");
         return;
@@ -438,7 +722,7 @@ export default function AudioEditorPage() {
         mime = exportFormat === "mp3" ? "audio/mpeg" : "audio/ogg";
       }
 
-      const baseName = audio.name.replace(/\.[^.]+$/, "").replace(/[^\w\- ]+/g, "").trim() || "audio";
+      const baseName = target.name.replace(/\.[^.]+$/, "").replace(/[^\w\- ]+/g, "").trim() || "audio";
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mime });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -452,11 +736,13 @@ export default function AudioEditorPage() {
     } catch {
       setError("Export gagal di browser ini. Coba format WAV, atau file yang lebih pendek.");
     } finally {
-      setBusy(null);
+      exportingRef.current = false;
+      setExporting(false);
     }
   };
 
   const update = (patch: Partial<ProcessOptions>) => {
+    userChangedRef.current = true;
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       if (audio) {
@@ -476,9 +762,14 @@ export default function AudioEditorPage() {
 
   const resetSettings = () => {
     if (!audio) return;
-    stopPlayback(true);
+    // Kalau lagi bunyi, live-apply yang menerapkan reset-nya; posisi tetap.
+    userChangedRef.current = true;
     setSettings({ ...DEFAULT_SETTINGS, trimStartSec: 0, trimEndSec: audio.durationSec });
-    setRenderStats(null);
+    if (!hasPreviewRef.current) {
+      originalPosRef.current = 0;
+      setPositionSec(0);
+      setApplyState(null);
+    }
   };
 
   return (
@@ -509,7 +800,8 @@ export default function AudioEditorPage() {
               Potong, fade, atur volume, ubah kecepatan dan pitch (terpisah,
               bukan cuma PlaybackSpeed), lalu export WAV/MP3/OGG buat SFX atau
               musik game kamu. Semua diproses full di browser,{" "}
-              <strong>file tidak naik server</strong>.
+              <strong>file tidak naik server</strong>. Geser slider pas lagi
+              bunyi juga langsung kedengeran, tidak perlu play ulang.
             </p>
           </div>
         </div>
@@ -529,13 +821,6 @@ export default function AudioEditorPage() {
         {!audio ? (
           <div className="grid gap-6 lg:grid-cols-12">
             <div
-              role="button"
-              tabIndex={0}
-              aria-label="Upload file audio"
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click();
-              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -547,29 +832,36 @@ export default function AudioEditorPage() {
                 const file = e.dataTransfer.files[0];
                 if (file) void handleFile(file);
               }}
-              className={`crest-panel flex cursor-pointer flex-col items-center justify-center p-10 text-center lg:col-span-7 ${
+              className={`crest-panel flex flex-col items-center justify-center p-10 text-center lg:col-span-7 ${
                 dragging ? "outline outline-2 outline-[#0369a1]" : ""
               }`}
             >
               <FileUp className="h-10 w-10 text-[#0369a1]" />
               <p className="mt-4 text-sm font-extrabold text-neutral-950">
-                Tarik file audio ke sini, atau klik buat pilih
+                Tarik file audio ke sini
               </p>
               <p className="mt-2 max-w-md text-xs leading-relaxed text-neutral-600">
                 MP3, WAV, OGG, M4A, FLAC sejauh browser kamu bisa membacanya.
                 Maks 25 MB, diproses lokal di browser.
               </p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  loadSample();
-                }}
-                className="crest-btn mt-6 px-4 py-2.5 text-xs"
-              >
-                <Music className="h-4 w-4" />
-                Belum punya file? Coba nada contoh
-              </button>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="crest-btn crest-btn-primary px-4 py-2.5 text-xs"
+                >
+                  <FileUp className="h-4 w-4" />
+                  Pilih file audio
+                </button>
+                <button
+                  type="button"
+                  onClick={loadSample}
+                  className="crest-btn px-4 py-2.5 text-xs"
+                >
+                  <Music className="h-4 w-4" />
+                  Belum punya file? Coba nada contoh
+                </button>
+              </div>
             </div>
             <div className="crest-panel h-fit p-6 lg:col-span-5">
               <h2 className="text-sm font-extrabold text-neutral-950">Bisa ngapain aja?</h2>
@@ -579,6 +871,7 @@ export default function AudioEditorPage() {
                 <li><strong>Speed 0.5–2x</strong> — tempo berubah, pitch tetap.</li>
                 <li><strong>Pitch ±12 semitone</strong> — nada naik/turun, durasi tetap.</li>
                 <li><strong>Gain + normalize</strong> — volume pas, peak aman di -1 dB.</li>
+                <li><strong>Preview live</strong> — geser slider pas bunyi, langsung berubah.</li>
                 <li><strong>Export WAV/MP3/OGG</strong> — OGG-nya Vorbis beneran.</li>
               </ul>
               <p className="mt-4 rounded-xl border-2 border-amber-700/40 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
@@ -612,14 +905,21 @@ export default function AudioEditorPage() {
 
                 <canvas
                   ref={canvasRef}
+                  tabIndex={0}
                   onClick={seekFromCanvas}
-                  aria-label="Waveform audio, klik buat lompat posisi"
-                  className="mt-5 h-40 w-full cursor-pointer rounded-xl border-2 border-[#171717] bg-white"
+                  onKeyDown={seekFromKeyboard}
+                  role="slider"
+                  aria-label="Waveform audio. Klik buat lompat posisi, atau pakai tombol panah kiri dan kanan."
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(outputDuration)}
+                  aria-valuenow={Math.round(positionSec)}
+                  aria-valuetext={`${formatTime(positionSec)} dari ${formatTime(outputDuration)} hasil`}
+                  className="mt-5 h-40 w-full cursor-pointer rounded-xl border-2 border-[#171717] bg-white focus:outline focus:outline-2 focus:outline-[#0369a1]"
                 />
                 <div className="mt-2 flex justify-between font-mono text-[11px] text-neutral-500">
                   <span>0:00.0</span>
                   <span>
-                    region biru = yang di-export · klik waveform buat seek
+                    region biru = yang di-export · klik waveform / tombol panah buat seek
                   </span>
                   <span>{formatTime(audio.durationSec)}</span>
                 </div>
@@ -628,19 +928,20 @@ export default function AudioEditorPage() {
                   <button
                     type="button"
                     onClick={() => (playing ? pause() : void play())}
-                    disabled={busy !== null}
+                    disabled={exporting}
                     className="crest-btn crest-btn-primary px-5 py-3 text-xs"
                   >
                     {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                    {busy === "render"
-                      ? "Memproses…"
-                      : playing
-                        ? "Pause"
+                    {playing
+                      ? "Pause"
+                      : rendering
+                        ? "Memproses…"
                         : "Putar hasil edit"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => stopPlayback(true)}
+                    onClick={restartFromStart}
+                    disabled={exporting}
                     className="crest-btn px-4 py-3 text-xs"
                   >
                     <RotateCcw className="h-4 w-4" />
@@ -649,7 +950,7 @@ export default function AudioEditorPage() {
                   <button
                     type="button"
                     aria-pressed={loop}
-                    onClick={() => setLoop((v) => !v)}
+                    onClick={toggleLoop}
                     className={`crest-btn px-4 py-3 text-xs ${
                       loop ? "crest-btn-dark" : ""
                     }`}
@@ -658,9 +959,22 @@ export default function AudioEditorPage() {
                     Loop
                   </button>
                   <span className="font-mono text-xs text-neutral-600">
-                    {formatTime(positionSec)} / {formatTime(outputDuration)} hasil
+                    {formatTime(Math.min(positionSec, outputDuration))} / {formatTime(outputDuration)} hasil
                   </span>
                 </div>
+                {applyState && (
+                  <p
+                    role="status"
+                    className="mt-3 inline-flex items-center gap-2 rounded-lg border-2 border-[#0284c7]/40 bg-[#38bdf8]/15 px-3 py-1.5 font-mono text-[11px] font-bold text-[#0369a1]"
+                  >
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#0369a1]" />
+                    {applyState === "applying"
+                      ? "Menerapkan setting baru… render jalan di worker, halaman tetap responsif."
+                      : playing
+                        ? "Setting berubah — menerapkan sebentar lagi…"
+                        : "Setting berubah — pencet Putar hasil edit buat dengar, atau geser lagi."}
+                  </p>
+                )}
                 {renderStats && (
                   <p className="mt-3 font-mono text-[11px] text-neutral-500">
                     render terakhir: durasi {formatTime(renderStats.durationSec)} · peak{" "}
@@ -716,11 +1030,11 @@ export default function AudioEditorPage() {
                   <button
                     type="button"
                     onClick={() => void exportAudio()}
-                    disabled={busy !== null}
+                    disabled={exporting}
                     className="crest-btn crest-btn-primary px-5 py-3 text-xs"
                   >
                     <Download className="h-4 w-4" />
-                    {busy === "export" ? "Meng-export…" : `Download ${exportFormat.toUpperCase()}`}
+                    {exporting ? "Meng-export…" : `Download ${exportFormat.toUpperCase()}`}
                   </button>
                 </div>
                 <p className="mt-4 rounded-xl border-2 border-amber-700/40 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
@@ -825,8 +1139,15 @@ export default function AudioEditorPage() {
                 max={24}
                 step={0.5}
                 display={`${settings.gainDb > 0 ? "+" : ""}${settings.gainDb.toFixed(1)} dB`}
+                disabled={settings.normalize}
                 onChange={(v) => update({ gainDb: v })}
               />
+              {settings.normalize && (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-neutral-500">
+                  Gain lagi ketimpa Normalize, jadi slider-nya dimatikan dulu.
+                  Matikan Normalize di bawah buat atur volume manual.
+                </p>
+              )}
               <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border-2 border-neutral-300 bg-white p-3">
                 <input
                   type="checkbox"
@@ -875,6 +1196,7 @@ function SliderField({
   max,
   step,
   display,
+  disabled = false,
   onChange,
 }: {
   label: string;
@@ -883,10 +1205,11 @@ function SliderField({
   max: number;
   step: number;
   display: string;
+  disabled?: boolean;
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="mt-5">
+    <div className={`mt-5 ${disabled ? "opacity-45" : ""}`}>
       <div className="flex items-center justify-between gap-3">
         <label className="text-xs font-extrabold text-neutral-950">{label}</label>
         <div className="flex items-center gap-2">
@@ -897,6 +1220,7 @@ function SliderField({
             min={min}
             max={max}
             step={step}
+            disabled={disabled}
             aria-label={`${label} (angka)`}
             onChange={(e) => {
               const v = Number(e.target.value);
@@ -912,6 +1236,7 @@ function SliderField({
         min={min}
         max={max}
         step={step}
+        disabled={disabled}
         aria-label={label}
         onChange={(e) => onChange(Number(e.target.value))}
         className="mt-2 w-full accent-[#0369a1]"
