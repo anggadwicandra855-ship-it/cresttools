@@ -39,8 +39,11 @@ import {
   LockOpen,
   Magnet,
   Maximize,
+  Minus,
   MousePointerClick,
   PanelLeftClose,
+  Pencil,
+  Plus,
   PanelLeftOpen,
   Redo2,
   RotateCcw,
@@ -58,6 +61,7 @@ import {
   ROBLOX_FONTS,
   absoluteRects,
   addElement,
+  countDuplicateNames,
   countElements,
   createBlankProject,
   createElement,
@@ -71,6 +75,7 @@ import {
   reparentElement,
   sanitizeProject,
   snapRect,
+  uniqueElementName,
   updateElement,
   type GuiClassName,
   type GuiElement,
@@ -144,6 +149,9 @@ export default function GuiBuilderPage() {
     y: null,
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const renameCancelledRef = useRef(false);
   const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
   const [canvasArea, setCanvasArea] = useState({ width: 960, height: 540 });
 
@@ -295,7 +303,9 @@ export default function GuiBuilderPage() {
     (className: GuiClassName) => {
       const parentId =
         primary && !primary.editorLocked ? primary.id : null;
-      const element = createElement(className);
+      const element = createElement(className, {
+        name: uniqueElementName(children, className),
+      });
       if (parentId) {
         element.position = { x: { scale: 0.5, offset: 0 }, y: { scale: 0.5, offset: 0 } };
         setExpandedIds((ids) => (ids.includes(parentId) ? ids : [...ids, parentId]));
@@ -304,8 +314,8 @@ export default function GuiBuilderPage() {
       setSelectedIds([element.id]);
       setNotice(
         parentId
-          ? `${className} ditambah di dalam ${primary?.name}.`
-          : `${className} ditambah ke ScreenGui.`,
+          ? `${element.name} ditambah di dalam ${primary?.name}.`
+          : `${element.name} ditambah ke ScreenGui.`,
       );
     },
     [children, commitChildren, primary],
@@ -715,6 +725,12 @@ export default function GuiBuilderPage() {
         onPointerDown={(event) => selectFromCanvas(event, element.id)}
         className={`absolute touch-none select-none ${
           element.editorLocked ? "cursor-not-allowed" : "cursor-move"
+        } ${
+          (element.className === "TextButton" || element.className === "ImageButton") &&
+          element.autoButtonColor &&
+          element.active
+            ? "hover:brightness-95 active:brightness-90"
+            : ""
         }`}
         style={{
           left: rect.x * scale,
@@ -741,7 +757,9 @@ export default function GuiBuilderPage() {
           opacity: ghost ? 0.3 : 1,
           outline: ghost ? "1px dashed #0369a1" : undefined,
           outlineOffset: -1,
-          overflow: "hidden",
+          // ClipsDescendants dihormati apa adanya; tanpa itu anak boleh
+          // keluar kotak seperti di Studio.
+          overflow: element.clipsDescendants ? "hidden" : "visible",
           display: "flex",
           alignItems:
             element.textYAlignment === "Top"
@@ -873,7 +891,7 @@ export default function GuiBuilderPage() {
       aria-label={label}
       disabled={options.disabled}
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+      className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-35 lg:min-h-10 lg:text-xs ${
         options.active
           ? "bg-[#38bdf8] text-[#171717]"
           : "text-[#faf6ee] hover:bg-white/10"
@@ -902,6 +920,24 @@ export default function GuiBuilderPage() {
 
   const patchById = (id: string, patch: Partial<GuiElement>) =>
     commitChildren(updateElement(children, id, patch));
+
+  const startRename = (element: GuiElement) => {
+    renameCancelledRef.current = false;
+    setRenamingId(element.id);
+    setRenameText(element.name);
+    setSelectedIds([element.id]);
+  };
+
+  const finishRename = (element: GuiElement) => {
+    if (renameCancelledRef.current) {
+      renameCancelledRef.current = false;
+      setRenamingId(null);
+      return;
+    }
+    const nextName = renameText.trim() || element.className;
+    setRenamingId(null);
+    if (nextName !== element.name) patchById(element.id, { name: nextName });
+  };
 
   const indentElement = (id: string) => {
     const found = findElement(children, id);
@@ -952,34 +988,71 @@ export default function GuiBuilderPage() {
                 <ChevronRight className="h-3.5 w-3.5" />
               )}
             </button>
+            {renamingId === element.id ? (
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 py-1">
+                <Icon className="h-4 w-4 shrink-0 text-[#0369a1]" />
+                <input
+                  autoFocus
+                  value={renameText}
+                  aria-label={`Nama ${element.className}`}
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  onChange={(event) => setRenameText(event.target.value)}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onBlur={() => finishRename(element)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                    if (event.key === "Escape") {
+                      renameCancelledRef.current = true;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  className="min-h-11 min-w-0 flex-1 rounded-lg border-2 border-[#0369a1] bg-white px-2 text-base font-bold outline-none lg:min-h-9 lg:text-sm"
+                />
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left lg:min-h-9"
+                onClick={(event) => {
+                  if (event.shiftKey) {
+                    setSelectedIds((ids) =>
+                      ids.includes(element.id)
+                        ? ids.filter((other) => other !== element.id)
+                        : [...ids, element.id],
+                    );
+                  } else {
+                    setSelectedIds([element.id]);
+                  }
+                }}
+                onDoubleClick={() => startRename(element)}
+              >
+                <Icon className="h-4 w-4 shrink-0 text-[#0369a1]" />
+                <span
+                  className={`truncate text-sm font-bold lg:text-xs ${
+                    element.editorHidden || !element.visible
+                      ? "text-neutral-400 line-through"
+                      : "text-neutral-900"
+                  }`}
+                >
+                  {element.name}
+                </span>
+                <span className="shrink-0 font-mono text-[9px] text-neutral-400">
+                  {element.className}
+                </span>
+              </button>
+            )}
             <button
               type="button"
-              className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
-              onClick={(event) => {
-                if (event.shiftKey) {
-                  setSelectedIds((ids) =>
-                    ids.includes(element.id)
-                      ? ids.filter((other) => other !== element.id)
-                      : [...ids, element.id],
-                  );
-                } else {
-                  setSelectedIds([element.id]);
-                }
-              }}
+              title="Ganti nama"
+              aria-label={`Ganti nama ${element.name}`}
+              className="flex min-h-11 min-w-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-[#38bdf8]/20 hover:text-[#0369a1] lg:min-h-9 lg:min-w-8"
+              onClick={() => startRename(element)}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0 text-[#0369a1]" />
-              <span
-                className={`truncate text-xs font-bold ${
-                  element.editorHidden || !element.visible
-                    ? "text-neutral-400 line-through"
-                    : "text-neutral-900"
-                }`}
-              >
-                {element.name}
-              </span>
-              <span className="shrink-0 font-mono text-[9px] text-neutral-400">
-                {element.className}
-              </span>
+              <Pencil className="h-4 w-4" />
             </button>
             <span className="flex shrink-0 items-center">
               <button
@@ -1078,8 +1151,9 @@ export default function GuiBuilderPage() {
         )}
       </div>
       <p className="border-t-2 border-[#171717]/10 px-3 py-2 text-[10px] leading-relaxed text-neutral-500">
-        Shift-klik buat pilih banyak. Panah indent buat masukin elemen jadi
-        anak elemen di atasnya.
+        Ketuk pensil atau double-klik nama buat ganti nama. Shift-klik
+        buat pilih banyak, panah indent buat masukin elemen jadi anak
+        elemen di atasnya.
       </p>
     </div>
   );
@@ -1192,6 +1266,7 @@ export default function GuiBuilderPage() {
                 setNotice("Parent tujuan tidak valid (siklus) — elemen tidak dipindah.");
               }
             }}
+            duplicateNameCount={countDuplicateNames(children, primary.name, primary.id)}
             onDuplicate={duplicateSelected}
             onDelete={deleteSelected}
             onNotice={setNotice}
@@ -1260,7 +1335,7 @@ export default function GuiBuilderPage() {
 
         <section
           aria-label="Editor GUI Builder"
-          className="flex overflow-hidden rounded-2xl border-2 border-[#171717] bg-[#fffdf8] shadow-[6px_6px_0_#171717]"
+          className="relative flex overflow-hidden rounded-2xl border-2 border-[#171717] bg-[#fffdf8] shadow-[6px_6px_0_#171717]"
           style={{ height: "min(80dvh, 880px)", minHeight: 540 }}
         >
           {/* Sidebar: semua toolbar/menu edit/tools di sini. Di HP default
@@ -1372,7 +1447,7 @@ export default function GuiBuilderPage() {
               <button
                 type="button"
                 aria-label="Zoom keluar"
-                className="rounded-lg border-2 border-[#171717] bg-white p-1.5 hover:bg-[#38bdf8]/20"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border-2 border-[#171717] bg-white hover:bg-[#38bdf8]/20 lg:min-h-9 lg:min-w-9"
                 onClick={() => setZoom((value) => Math.max(0.4, round(value - 0.2, 2)))}
               >
                 <ZoomOut className="h-4 w-4" />
@@ -1383,14 +1458,14 @@ export default function GuiBuilderPage() {
               <button
                 type="button"
                 aria-label="Zoom masuk"
-                className="rounded-lg border-2 border-[#171717] bg-white p-1.5 hover:bg-[#38bdf8]/20"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border-2 border-[#171717] bg-white hover:bg-[#38bdf8]/20 lg:min-h-9 lg:min-w-9"
                 onClick={() => setZoom((value) => Math.min(2.5, round(value + 0.2, 2)))}
               >
                 <ZoomIn className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-2.5 py-1.5 text-[11px] font-extrabold hover:bg-[#38bdf8]/20"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-3 text-xs font-extrabold hover:bg-[#38bdf8]/20 lg:min-h-9"
                 onClick={() => setZoom(1)}
               >
                 <Maximize className="h-3.5 w-3.5" /> Fit
@@ -1497,6 +1572,52 @@ export default function GuiBuilderPage() {
           <aside className="hidden w-80 shrink-0 flex-col border-l-2 border-[#171717]/10 lg:flex">
             {propertiesPanel}
           </aside>
+
+          {/* Quick action elemen terpilih di HP: melayang di bawah canvas,
+              target sentuh 44px, tidak menutup canvas berlebihan. */}
+          {primary && mobilePanel !== "properties" && (
+            <div className="absolute right-3 bottom-3 z-30 flex gap-2 lg:hidden">
+              <button
+                type="button"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl border-2 border-[#171717] bg-white px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717]"
+                onClick={() => {
+                  setMobilePanel("properties");
+                  window.setTimeout(() => {
+                    const input = document.querySelector<HTMLInputElement>(
+                      "[data-element-name-input]",
+                    );
+                    input?.focus();
+                    input?.select();
+                  }, 80);
+                }}
+              >
+                <Pencil className="h-4 w-4" /> Nama
+              </button>
+              <button
+                type="button"
+                aria-label="Duplikat elemen terpilih"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border-2 border-[#171717] bg-white shadow-[3px_3px_0_#171717]"
+                onClick={duplicateSelected}
+              >
+                <Copy className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Hapus elemen terpilih"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border-2 border-rose-700 bg-rose-50 text-rose-800 shadow-[3px_3px_0_#171717]"
+                onClick={deleteSelected}
+              >
+                <Trash className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl border-2 border-[#171717] bg-[#38bdf8] px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717]"
+                onClick={() => setMobilePanel("properties")}
+              >
+                <SlidersHorizontal className="h-4 w-4" /> Properties
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="mt-6 grid gap-4 md:grid-cols-3">
@@ -1528,7 +1649,8 @@ export default function GuiBuilderPage() {
         </section>
       </main>
 
-      {/* Drawer layers/properties di HP */}
+      {/* Layers di HP: drawer kiri. Properties di HP: bottom sheet maks
+          72dvh biar canvas tetap kelihatan di atasnya. */}
       {mobilePanel && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
@@ -1538,21 +1660,28 @@ export default function GuiBuilderPage() {
             onClick={() => setMobilePanel(null)}
           />
           <div
-            className={`absolute inset-y-0 flex w-[min(88vw,360px)] flex-col bg-[#fffdf8] shadow-[6px_0_0_rgba(23,23,23,0.35)] ${
-              mobilePanel === "layers" ? "left-0 md:hidden" : "right-0"
-            }`}
+            className={
+              mobilePanel === "layers"
+                ? "absolute inset-y-0 left-0 flex w-[min(88vw,360px)] flex-col bg-[#fffdf8] shadow-[6px_0_0_rgba(23,23,23,0.35)] md:hidden"
+                : "absolute inset-x-0 bottom-0 flex max-h-[72dvh] flex-col rounded-t-3xl border-t-2 border-[#171717] bg-[#fffdf8] pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_0_rgba(23,23,23,0.35)]"
+            }
           >
+            {mobilePanel === "properties" && (
+              <div aria-hidden className="flex justify-center pt-2">
+                <span className="h-1.5 w-12 rounded-full bg-[#171717]/30" />
+              </div>
+            )}
             <div className="flex items-center justify-between border-b-2 border-[#171717]/10 px-3 py-2">
-              <span className="text-xs font-black tracking-wide text-[#0369a1] uppercase">
+              <span className="text-sm font-black tracking-wide text-[#0369a1] uppercase">
                 {mobilePanel === "layers" ? "Layers" : "Properties"}
               </span>
               <button
                 type="button"
                 aria-label="Tutup panel"
-                className="rounded-lg border-2 border-[#171717] bg-white p-1.5"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border-2 border-[#171717] bg-white"
                 onClick={() => setMobilePanel(null)}
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
             {mobilePanel === "layers" ? layersPanel : propertiesPanel}
@@ -1564,16 +1693,53 @@ export default function GuiBuilderPage() {
 }
 
 // ---------------------------------------------------------------------------
-// Komponen field properties
+// Komponen field properties — dirancang buat jari + keyboard HP:
+// target sentuh min 44px, font 16px di mobile (anti zoom paksa iOS),
+// stepper −/+ buat angka, slider pendamping, switch besar.
 // ---------------------------------------------------------------------------
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+const INPUT_CLASS =
+  "min-h-11 w-full rounded-xl border-2 border-[#171717] bg-white px-3 py-2.5 text-base font-bold outline-none focus:border-[#0369a1] lg:min-h-10 lg:px-2.5 lg:py-2 lg:text-sm";
+const LABEL_CLASS = "mb-1.5 block text-sm font-extrabold text-neutral-700 lg:text-xs";
+const CHIP_CLASS =
+  "flex min-h-11 items-center justify-center rounded-xl border-2 border-[#171717] bg-white px-3 text-sm font-extrabold hover:bg-[#38bdf8]/20 lg:min-h-9 lg:px-2.5 lg:text-xs";
+
+/** Keyboard HP jangan menutup input yang lagi diedit di bottom sheet. */
+function keepInputVisible(event: React.FocusEvent<HTMLElement>) {
+  const target = event.currentTarget;
+  window.setTimeout(() => {
+    target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, 60);
+}
+
+function Section({
+  title,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
-    <fieldset className="space-y-2.5">
-      <legend className="mb-1 font-mono text-[10px] font-bold tracking-widest text-[#0369a1] uppercase">
-        {title}
-      </legend>
-      {children}
+    <fieldset className="rounded-2xl border-2 border-[#171717]/12 bg-white/60">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left"
+      >
+        <legend className="float-left font-mono text-[11px] font-bold tracking-widest text-[#0369a1] uppercase">
+          {title}
+        </legend>
+        {open ? (
+          <ChevronDown className="h-5 w-5 shrink-0 text-[#0369a1]" />
+        ) : (
+          <ChevronRight className="h-5 w-5 shrink-0 text-[#0369a1]" />
+        )}
+      </button>
+      {open && <div className="space-y-3 px-3 pb-3">{children}</div>}
     </fieldset>
   );
 }
@@ -1598,33 +1764,105 @@ function NumberField({
   useEffect(() => {
     if (!focusedRef.current) setText(String(round(value)));
   }, [value]);
+  const clampValue = (next: number) => {
+    let result = next;
+    if (min !== undefined) result = Math.max(min, result);
+    if (max !== undefined) result = Math.min(max, result);
+    return round(result);
+  };
+  const bump = (direction: -1 | 1) => onChange(clampValue(value + direction * step));
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+    <div>
+      <span className={LABEL_CLASS}>{label}</span>
+      <span className="flex items-stretch gap-1.5">
+        <button
+          type="button"
+          aria-label={`Kurangi ${label}`}
+          className="flex min-h-11 min-w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#171717] bg-white hover:bg-[#38bdf8]/20 lg:min-h-10"
+          onClick={() => bump(-1)}
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <input
+          type="number"
+          inputMode="decimal"
+          enterKeyHint="done"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          step={step}
+          min={min}
+          max={max}
+          value={text}
+          aria-label={label}
+          onFocus={(event) => {
+            focusedRef.current = true;
+            event.currentTarget.select();
+            keepInputVisible(event);
+          }}
+          onBlur={() => {
+            focusedRef.current = false;
+            setText(String(round(value)));
+          }}
+          onChange={(event) => {
+            setText(event.target.value);
+            const parsed = Number(event.target.value);
+            if (event.target.value.trim() !== "" && Number.isFinite(parsed)) {
+              onChange(clampValue(parsed));
+            }
+          }}
+          className={`${INPUT_CLASS} min-w-0 flex-1 text-center font-mono`}
+        />
+        <button
+          type="button"
+          aria-label={`Tambah ${label}`}
+          className="flex min-h-11 min-w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#171717] bg-white hover:bg-[#38bdf8]/20 lg:min-h-10"
+          onClick={() => bump(1)}
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+function SliderField({
+  label,
+  value,
+  min,
+  max,
+  step,
+  format,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  format?: (value: number) => string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-sm font-extrabold text-neutral-700 lg:text-xs">{label}</span>
+        <span className="font-mono text-sm font-bold text-[#0369a1] lg:text-xs">
+          {format ? format(value) : round(value, 2)}
+        </span>
+      </div>
       <input
-        type="number"
-        inputMode="decimal"
-        step={step}
+        type="range"
         min={min}
         max={max}
-        value={text}
-        onFocus={() => {
-          focusedRef.current = true;
-        }}
-        onBlur={() => {
-          focusedRef.current = false;
-          setText(String(round(value)));
-        }}
-        onChange={(event) => {
-          setText(event.target.value);
-          const parsed = Number(event.target.value);
-          if (event.target.value.trim() !== "" && Number.isFinite(parsed)) {
-            onChange(parsed);
-          }
-        }}
-        className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 font-mono text-xs font-bold outline-none focus:border-[#0369a1]"
+        step={step}
+        value={value}
+        aria-label={label}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="h-11 w-full accent-[#0369a1] lg:h-8"
       />
-    </label>
+    </div>
   );
 }
 
@@ -1633,25 +1871,47 @@ function TextField({
   value,
   onChange,
   placeholder,
+  technical = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  technical?: boolean;
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+      <span className={LABEL_CLASS}>{label}</span>
       <input
         type="text"
         value={value}
         placeholder={placeholder}
+        enterKeyHint="done"
+        autoComplete="off"
+        autoCorrect={technical ? "off" : undefined}
+        autoCapitalize={technical ? "off" : undefined}
+        spellCheck={technical ? false : undefined}
+        onFocus={keepInputVisible}
         onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-[#0369a1]"
+        className={INPUT_CLASS}
       />
     </label>
   );
 }
+
+const COLOR_SWATCHES = [
+  "#faf6ee",
+  "#fffdf8",
+  "#171717",
+  "#38bdf8",
+  "#0369a1",
+  "#4ade80",
+  "#facc15",
+  "#fb7185",
+  "#a78bfa",
+  "#ffffff",
+  "#000000",
+];
 
 function ColorField({
   label,
@@ -1664,23 +1924,51 @@ function ColorField({
 }) {
   const safe = /^#[0-9a-f]{6}$/i.test(value) ? value : "#171717";
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+    <div>
+      <span className={LABEL_CLASS}>{label}</span>
       <span className="flex items-center gap-2">
         <input
           type="color"
           value={safe}
+          aria-label={`${label} picker`}
           onChange={(event) => onChange(event.target.value)}
-          className="h-9 w-12 shrink-0 cursor-pointer rounded-lg border-2 border-[#171717] bg-white p-0.5"
+          className="h-11 w-14 shrink-0 cursor-pointer rounded-xl border-2 border-[#171717] bg-white p-1 lg:h-10"
         />
         <input
           type="text"
           value={value}
+          aria-label={`${label} hex`}
+          enterKeyHint="done"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          onFocus={(event) => {
+            event.currentTarget.select();
+            keepInputVisible(event);
+          }}
           onChange={(event) => onChange(event.target.value)}
-          className="min-w-0 flex-1 rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 font-mono text-xs font-bold outline-none focus:border-[#0369a1]"
+          className={`${INPUT_CLASS} min-w-0 flex-1 font-mono`}
         />
       </span>
-    </label>
+      <span className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={`Swatch ${label}`}>
+        {COLOR_SWATCHES.map((color) => (
+          <button
+            key={color}
+            type="button"
+            aria-label={`Pakai warna ${color}`}
+            title={color}
+            onClick={() => onChange(color)}
+            className={`h-10 w-10 rounded-lg border-2 lg:h-8 lg:w-8 ${
+              value.toLowerCase() === color
+                ? "border-[#0369a1] ring-2 ring-[#38bdf8]"
+                : "border-[#171717]/40"
+            }`}
+            style={{ backgroundColor: color }}
+          />
+        ))}
+      </span>
+    </div>
   );
 }
 
@@ -1696,18 +1984,36 @@ function ToggleField({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border-2 border-[#171717]/15 bg-white px-2.5 py-2">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 accent-[#0369a1]"
-      />
-      <span>
-        <span className="block text-xs font-extrabold text-neutral-900">{label}</span>
-        {hint && <span className="block text-[11px] leading-snug text-neutral-500">{hint}</span>}
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex min-h-11 w-full items-center gap-3 rounded-xl border-2 border-[#171717]/15 bg-white px-3 py-2.5 text-left"
+    >
+      <span
+        aria-hidden
+        className={`relative h-7 w-12 shrink-0 rounded-full border-2 border-[#171717] transition-colors ${
+          checked ? "bg-[#38bdf8]" : "bg-neutral-200"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+            checked ? "left-[22px]" : "left-0.5"
+          }`}
+        />
       </span>
-    </label>
+      <span className="min-w-0">
+        <span className="block text-sm font-extrabold text-neutral-900 lg:text-xs">
+          {label}
+        </span>
+        {hint && (
+          <span className="block text-xs leading-snug text-neutral-500 lg:text-[11px]">
+            {hint}
+          </span>
+        )}
+      </span>
+    </button>
   );
 }
 
@@ -1724,11 +2030,12 @@ function SelectField({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+      <span className={LABEL_CLASS}>{label}</span>
       <select
         value={value}
+        onFocus={keepInputVisible}
         onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-[#0369a1]"
+        className={INPUT_CLASS}
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -1750,35 +2057,28 @@ function TransparencyField({
   onChange: (value: number) => void;
 }) {
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-[11px] font-extrabold text-neutral-700">{label}</span>
-        <span className="font-mono text-[11px] font-bold text-[#0369a1]">
-          {round(value, 2)}
-        </span>
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.01}
-        value={value}
-        aria-label={label}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="w-full accent-[#0369a1]"
-      />
-    </div>
+    <SliderField
+      label={label}
+      value={value}
+      min={0}
+      max={1}
+      step={0.01}
+      format={(next) => String(round(next, 2))}
+      onChange={onChange}
+    />
   );
 }
 
 // ---------------------------------------------------------------------------
-// Properties satu elemen
+// Properties satu elemen: identitas menonjol di atas, pengaturan khusus
+// per class berikutnya, baru posisi/anchor/tampilan/modifier.
 // ---------------------------------------------------------------------------
 
 function ElementProperties({
   element,
   parentId,
   parentOptions,
+  duplicateNameCount,
   onPatch,
   onReparent,
   onDuplicate,
@@ -1788,6 +2088,7 @@ function ElementProperties({
   element: GuiElement;
   parentId: string | null;
   parentOptions: { id: string; label: string }[];
+  duplicateNameCount: number;
   onPatch: (patch: Partial<GuiElement>, record?: boolean) => void;
   onReparent: (parentId: string | null) => void;
   onDuplicate: () => void;
@@ -1796,7 +2097,9 @@ function ElementProperties({
 }) {
   const isText = element.className === "TextLabel" || element.className === "TextButton";
   const isImage = element.className === "ImageLabel" || element.className === "ImageButton";
+  const isButton = element.className === "TextButton" || element.className === "ImageButton";
   const modifiers = element.modifiers;
+  const ClassIcon = CLASS_ICONS[element.className];
 
   const patchUDim2 = (
     field: "position" | "size" | "canvasSize",
@@ -1811,7 +2114,10 @@ function ElementProperties({
   };
 
   const udim2Fields = (field: "position" | "size" | "canvasSize", title: string) => (
-    <Section title={title}>
+    <div>
+      <p className="mb-1.5 font-mono text-[11px] font-bold tracking-widest text-neutral-500 uppercase">
+        {title}
+      </p>
       <div className="grid grid-cols-2 gap-2">
         <NumberField
           label="X Scale"
@@ -1836,50 +2142,348 @@ function ElementProperties({
           onChange={(value) => patchUDim2(field, "y", "offset", value)}
         />
       </div>
-    </Section>
+    </div>
+  );
+
+  const alignPreset = (axis: "x" | "y", value: 0 | 0.5 | 1) => {
+    onPatch(
+      {
+        anchorPoint: { ...element.anchorPoint, [axis]: value },
+        position: {
+          ...element.position,
+          [axis]: { scale: value, offset: 0 },
+        },
+      },
+      true,
+    );
+  };
+
+  const sizePresets: { label: string; size: GuiElement["size"] }[] = [
+    { label: "96×96", size: { x: { scale: 0, offset: 96 }, y: { scale: 0, offset: 96 } } },
+    { label: "160×56", size: { x: { scale: 0, offset: 160 }, y: { scale: 0, offset: 56 } } },
+    { label: "240×160", size: { x: { scale: 0, offset: 240 }, y: { scale: 0, offset: 160 } } },
+    { label: "320×44", size: { x: { scale: 0, offset: 320 }, y: { scale: 0, offset: 44 } } },
+    {
+      label: "Full lebar",
+      size: { x: { scale: 1, offset: 0 }, y: { ...element.size.y } },
+    },
+    {
+      label: "Full parent",
+      size: { x: { scale: 1, offset: 0 }, y: { scale: 1, offset: 0 } },
+    },
+  ];
+
+  const modifierSummary = [
+    modifiers.cornerRadius ? "UICorner" : null,
+    modifiers.stroke ? "UIStroke" : null,
+    modifiers.padding ? "UIPadding" : null,
+  ].filter(Boolean) as string[];
+
+  const buttonToggles = isButton && (
+    <>
+      <ToggleField
+        label="AutoButtonColor"
+        hint="Warna tombol berubah saat hover/ditekan di game"
+        checked={element.autoButtonColor}
+        onChange={(checked) => onPatch({ autoButtonColor: checked }, true)}
+      />
+      <ToggleField
+        label="Active"
+        hint="Mati = tombol tidak menerima klik di game (editor tetap bisa milih)"
+        checked={element.active}
+        onChange={(checked) => onPatch({ active: checked }, true)}
+      />
+    </>
   );
 
   return (
-    <div className="space-y-5">
-      <Section title="Elemen">
-        <TextField
-          label="Name"
-          value={element.name}
-          onChange={(value) => onPatch({ name: value })}
-        />
-        <SelectField
-          label="Parent"
-          value={parentId ?? ""}
-          options={[
-            { value: "", label: "ScreenGui (root)" },
-            ...parentOptions.map((option) => ({ value: option.id, label: option.label })),
-          ]}
-          onChange={(value) => onReparent(value === "" ? null : value)}
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-2 py-2 text-xs font-extrabold hover:bg-[#38bdf8]/20"
-            onClick={onDuplicate}
-          >
-            <Copy className="h-3.5 w-3.5" /> Duplikat
+    <div className="space-y-3">
+      {/* Identitas: selalu kelihatan, sticky di atas panel/bottom sheet */}
+      <div className="sticky -top-3 z-10 -mx-3 border-b-2 border-[#171717]/10 bg-[#fffdf8] px-3 pt-1 pb-3">
+        <div className="mb-2 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#171717] bg-[#38bdf8] px-2.5 py-1 font-mono text-[11px] font-black">
+            <ClassIcon className="h-3.5 w-3.5" /> {element.className}
+          </span>
+          <span className="truncate text-xs font-bold text-neutral-500">
+            {parentId ? "anak elemen lain" : "anak ScreenGui"}
+          </span>
+        </div>
+        <label className="block">
+          <span className={LABEL_CLASS}>Name — nama elemen ini</span>
+          <input
+            data-element-name-input
+            type="text"
+            value={element.name}
+            placeholder={element.className}
+            enterKeyHint="done"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            onFocus={(event) => {
+              event.currentTarget.select();
+              keepInputVisible(event);
+            }}
+            onChange={(event) => onPatch({ name: event.target.value })}
+            onBlur={() => {
+              if (element.name.trim() === "") onPatch({ name: element.className });
+            }}
+            className={`${INPUT_CLASS} text-lg lg:text-base`}
+          />
+        </label>
+        {duplicateNameCount > 0 && (
+          <p className="mt-1.5 rounded-lg border border-amber-600/40 bg-amber-50 px-2.5 py-1.5 text-xs leading-snug text-amber-900">
+            Nama ini dipakai {duplicateNameCount} elemen lain juga. Roblox
+            membolehkan, tapi script nanti susah bedainnya — pertimbangin
+            nama unik ya.
+          </p>
+        )}
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button type="button" className={CHIP_CLASS} onClick={onDuplicate}>
+            <Copy className="mr-1.5 h-4 w-4" /> Duplikat
           </button>
           <button
             type="button"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border-2 border-rose-700 bg-rose-50 px-2 py-2 text-xs font-extrabold text-rose-800 hover:bg-rose-100"
+            className="flex min-h-11 items-center justify-center rounded-xl border-2 border-rose-700 bg-rose-50 px-3 text-sm font-extrabold text-rose-800 hover:bg-rose-100 lg:min-h-9 lg:text-xs"
             onClick={onDelete}
           >
-            <Trash className="h-3.5 w-3.5" /> Hapus
+            <Trash className="mr-1.5 h-4 w-4" /> Hapus
           </button>
         </div>
+      </div>
+
+      <SelectField
+        label="Parent"
+        value={parentId ?? ""}
+        options={[
+          { value: "", label: "ScreenGui (root)" },
+          ...parentOptions.map((option) => ({ value: option.id, label: option.label })),
+        ]}
+        onChange={(value) => onReparent(value === "" ? null : value)}
+      />
+
+      {/* Pengaturan khusus per class, paling relevan di atas */}
+      <Section title={`Pengaturan ${element.className}`} defaultOpen>
+        {isText && (
+          <>
+            <label className="block">
+              <span className={LABEL_CLASS}>Text</span>
+              <textarea
+                value={element.text}
+                rows={2}
+                enterKeyHint="done"
+                onFocus={keepInputVisible}
+                onChange={(event) => onPatch({ text: event.target.value })}
+                className={`${INPUT_CLASS} resize-y`}
+              />
+            </label>
+            <SelectField
+              label="Font"
+              value={element.font}
+              options={ROBLOX_FONTS.map((font) => ({ value: font, label: font }))}
+              onChange={(value) => onPatch({ font: value }, true)}
+            />
+            <NumberField
+              label="TextSize"
+              min={1}
+              value={element.textSize}
+              onChange={(value) => onPatch({ textSize: Math.max(1, value) })}
+            />
+            <SliderField
+              label="Geser TextSize"
+              value={Math.min(72, Math.max(8, element.textSize))}
+              min={8}
+              max={72}
+              step={1}
+              format={(value) => `${Math.round(value)}`}
+              onChange={(value) => onPatch({ textSize: Math.round(value) })}
+            />
+            <ColorField
+              label="TextColor3"
+              value={element.textColor}
+              onChange={(value) => onPatch({ textColor: value })}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <SelectField
+                label="TextXAlignment"
+                value={element.textXAlignment}
+                options={["Left", "Center", "Right"].map((value) => ({ value, label: value }))}
+                onChange={(value) =>
+                  onPatch({ textXAlignment: value as GuiElement["textXAlignment"] }, true)
+                }
+              />
+              <SelectField
+                label="TextYAlignment"
+                value={element.textYAlignment}
+                options={["Top", "Center", "Bottom"].map((value) => ({ value, label: value }))}
+                onChange={(value) =>
+                  onPatch({ textYAlignment: value as GuiElement["textYAlignment"] }, true)
+                }
+              />
+            </div>
+            <ToggleField
+              label="TextScaled"
+              hint="Ukuran teks ngikutin kotak elemen"
+              checked={element.textScaled}
+              onChange={(checked) => onPatch({ textScaled: checked }, true)}
+            />
+            <ToggleField
+              label="TextWrapped"
+              checked={element.textWrapped}
+              onChange={(checked) => onPatch({ textWrapped: checked }, true)}
+            />
+            <ToggleField
+              label="RichText"
+              hint="Preview fondasi belum render tag rich text"
+              checked={element.richText}
+              onChange={(checked) => onPatch({ richText: checked }, true)}
+            />
+            {buttonToggles}
+          </>
+        )}
+
+        {isImage && (
+          <>
+            <TextField
+              label="Image (rbxassetid://…)"
+              value={element.image}
+              placeholder="Tempel link Creator Store / ID"
+              technical
+              onChange={(value) => onPatch({ image: value })}
+            />
+            <button
+              type="button"
+              className="flex min-h-11 w-full items-center justify-center rounded-xl border-2 border-[#171717] bg-[#38bdf8]/20 px-3 text-sm font-extrabold hover:bg-[#38bdf8]/35 lg:min-h-10 lg:text-xs"
+              onClick={() => {
+                const parsed = parseAssetInput(element.image, 1);
+                if (parsed.items.length > 0) {
+                  onPatch({ image: `rbxassetid://${parsed.items[0].id}` }, true);
+                  onNotice("Image ID dibersihkan jadi rbxassetid. Ingat: decal ≠ image, konversi di Asset ID Extractor kalau gambarnya blank di Studio.");
+                } else {
+                  onNotice("ID tidak ketemu dari teks itu. Tempel link Creator Store atau angka ID-nya langsung.");
+                }
+              }}
+            >
+              Bersihkan jadi rbxassetid
+            </button>
+            <SelectField
+              label="ScaleType"
+              value={element.scaleType}
+              options={["Stretch", "Slice", "Tile", "Fit", "Crop"].map((value) => ({
+                value,
+                label: value,
+              }))}
+              onChange={(value) =>
+                onPatch({ scaleType: value as GuiElement["scaleType"] }, true)
+              }
+            />
+            <ColorField
+              label="ImageColor3"
+              value={element.imageColor}
+              onChange={(value) => onPatch({ imageColor: value })}
+            />
+            <TransparencyField
+              label="ImageTransparency"
+              value={element.imageTransparency}
+              onChange={(value) => onPatch({ imageTransparency: value })}
+            />
+            {buttonToggles}
+            <p className="text-xs leading-relaxed text-neutral-500">
+              Preview gambar asli belum dimuat di fondasi — kotak checker itu
+              penanda posisi/ukurannya.
+            </p>
+          </>
+        )}
+
+        {element.className === "ScrollingFrame" && (
+          <>
+            {udim2Fields("canvasSize", "CanvasSize (UDim2)")}
+            <NumberField
+              label="ScrollBarThickness"
+              min={0}
+              value={element.scrollBarThickness}
+              onChange={(value) => onPatch({ scrollBarThickness: Math.max(0, value) })}
+            />
+            <ToggleField
+              label="ClipsDescendants"
+              hint="Anak yang keluar kotak ScrollingFrame dipotong"
+              checked={element.clipsDescendants}
+              onChange={(checked) => onPatch({ clipsDescendants: checked }, true)}
+            />
+          </>
+        )}
+
+        {element.className === "Frame" && (
+          <>
+            <ToggleField
+              label="ClipsDescendants"
+              hint="Anak yang keluar kotak Frame dipotong, seperti di Studio"
+              checked={element.clipsDescendants}
+              onChange={(checked) => onPatch({ clipsDescendants: checked }, true)}
+            />
+            <p className="rounded-xl border-2 border-dashed border-[#0284c7]/50 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-700">
+              Modifier aktif:{" "}
+              <strong>{modifierSummary.length ? modifierSummary.join(", ") : "belum ada"}</strong>
+              . Atur UICorner/UIStroke/UIPadding di section Modifier di bawah.
+            </p>
+          </>
+        )}
       </Section>
 
-      {udim2Fields("position", "Position (UDim2)")}
-      {udim2Fields("size", "Size (UDim2)")}
+      <Section title="Posisi & Ukuran" defaultOpen>
+        <div>
+          <p className="mb-1.5 text-sm font-extrabold text-neutral-700 lg:text-xs">
+            Rata cepat (Position scale + AnchorPoint sekalian)
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            <button type="button" className={CHIP_CLASS} onClick={() => alignPreset("x", 0)}>
+              Kiri
+            </button>
+            <button type="button" className={CHIP_CLASS} onClick={() => alignPreset("x", 0.5)}>
+              Tengah
+            </button>
+            <button type="button" className={CHIP_CLASS} onClick={() => alignPreset("x", 1)}>
+              Kanan
+            </button>
+            <button type="button" className={CHIP_CLASS} onClick={() => alignPreset("y", 0)}>
+              Atas
+            </button>
+            <button type="button" className={CHIP_CLASS} onClick={() => alignPreset("y", 0.5)}>
+              Tengah
+            </button>
+            <button type="button" className={CHIP_CLASS} onClick={() => alignPreset("y", 1)}>
+              Bawah
+            </button>
+          </div>
+        </div>
+        {udim2Fields("position", "Position (UDim2)")}
+        <div>
+          <p className="mb-1.5 text-sm font-extrabold text-neutral-700 lg:text-xs">
+            Ukuran umum
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {sizePresets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className={CHIP_CLASS}
+                onClick={() => onPatch({ size: preset.size }, true)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {udim2Fields("size", "Size (UDim2)")}
+      </Section>
 
-      <Section title="AnchorPoint">
-        <div className="flex items-start gap-3">
-          <div className="grid shrink-0 grid-cols-3 gap-1" role="group" aria-label="Preset AnchorPoint">
+      <Section title="AnchorPoint" defaultOpen={false}>
+        <div className="flex flex-wrap items-start gap-3">
+          <div
+            className="grid shrink-0 grid-cols-3 gap-1.5"
+            role="group"
+            aria-label="Preset AnchorPoint"
+          >
             {[0, 0.5, 1].map((y) =>
               [0, 0.5, 1].map((x) => {
                 const active = element.anchorPoint.x === x && element.anchorPoint.y === y;
@@ -1888,7 +2492,7 @@ function ElementProperties({
                     key={`${x}-${y}`}
                     type="button"
                     aria-label={`AnchorPoint ${x}, ${y}`}
-                    className={`h-7 w-7 rounded-md border-2 text-[10px] font-black ${
+                    className={`flex min-h-11 min-w-11 items-center justify-center rounded-xl border-2 text-sm font-black lg:min-h-10 lg:min-w-10 ${
                       active
                         ? "border-[#171717] bg-[#38bdf8] text-[#171717]"
                         : "border-[#171717]/25 bg-white text-neutral-400 hover:border-[#0369a1]"
@@ -1901,7 +2505,7 @@ function ElementProperties({
               }),
             )}
           </div>
-          <div className="grid flex-1 grid-cols-2 gap-2">
+          <div className="grid min-w-40 flex-1 grid-cols-2 gap-2">
             <NumberField
               label="Anchor X"
               step={0.1}
@@ -1920,19 +2524,38 @@ function ElementProperties({
             />
           </div>
         </div>
-        <p className="text-[11px] leading-relaxed text-neutral-500">
+        <p className="text-xs leading-relaxed text-neutral-500">
           Titik tumpu elemen. Anchor 1,1 + Position scale 1 = nempel pojok
           kanan bawah parent.
         </p>
       </Section>
 
-      <Section title="Tampilan">
-        <div className="grid grid-cols-3 gap-2">
-          <NumberField
-            label="Rotation"
-            value={element.rotation}
-            onChange={(value) => onPatch({ rotation: value })}
-          />
+      <Section title="Tampilan" defaultOpen={false}>
+        <ColorField
+          label="BackgroundColor3"
+          value={element.backgroundColor}
+          onChange={(value) => onPatch({ backgroundColor: value })}
+        />
+        <TransparencyField
+          label="BackgroundTransparency"
+          value={element.backgroundTransparency}
+          onChange={(value) => onPatch({ backgroundTransparency: value })}
+        />
+        <NumberField
+          label="Rotation"
+          value={element.rotation}
+          onChange={(value) => onPatch({ rotation: value })}
+        />
+        <SliderField
+          label="Geser Rotation"
+          value={Math.min(180, Math.max(-180, element.rotation))}
+          min={-180}
+          max={180}
+          step={1}
+          format={(value) => `${Math.round(value)}°`}
+          onChange={(value) => onPatch({ rotation: Math.round(value) })}
+        />
+        <div className="grid grid-cols-2 gap-2">
           <NumberField
             label="ZIndex"
             step={1}
@@ -1944,19 +2567,11 @@ function ElementProperties({
             step={1}
             min={0}
             value={element.borderSizePixel}
-            onChange={(value) => onPatch({ borderSizePixel: Math.max(0, Math.round(value)) })}
+            onChange={(value) =>
+              onPatch({ borderSizePixel: Math.max(0, Math.round(value)) })
+            }
           />
         </div>
-        <ColorField
-          label="BackgroundColor3"
-          value={element.backgroundColor}
-          onChange={(value) => onPatch({ backgroundColor: value })}
-        />
-        <TransparencyField
-          label="BackgroundTransparency"
-          value={element.backgroundTransparency}
-          onChange={(value) => onPatch({ backgroundTransparency: value })}
-        />
         <ToggleField
           label="Visible"
           hint="Mati = disembunyikan di game; di editor tampil sebagai bayangan putus-putus"
@@ -1965,142 +2580,10 @@ function ElementProperties({
         />
       </Section>
 
-      {isText && (
-        <Section title="Teks">
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">Text</span>
-            <textarea
-              value={element.text}
-              rows={2}
-              onChange={(event) => onPatch({ text: event.target.value })}
-              className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-[#0369a1]"
-            />
-          </label>
-          <SelectField
-            label="Font"
-            value={element.font}
-            options={ROBLOX_FONTS.map((font) => ({ value: font, label: font }))}
-            onChange={(value) => onPatch({ font: value }, true)}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <NumberField
-              label="TextSize"
-              min={1}
-              value={element.textSize}
-              onChange={(value) => onPatch({ textSize: Math.max(1, value) })}
-            />
-            <ColorField
-              label="TextColor3"
-              value={element.textColor}
-              onChange={(value) => onPatch({ textColor: value })}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <SelectField
-              label="TextXAlignment"
-              value={element.textXAlignment}
-              options={["Left", "Center", "Right"].map((value) => ({ value, label: value }))}
-              onChange={(value) =>
-                onPatch({ textXAlignment: value as GuiElement["textXAlignment"] }, true)
-              }
-            />
-            <SelectField
-              label="TextYAlignment"
-              value={element.textYAlignment}
-              options={["Top", "Center", "Bottom"].map((value) => ({ value, label: value }))}
-              onChange={(value) =>
-                onPatch({ textYAlignment: value as GuiElement["textYAlignment"] }, true)
-              }
-            />
-          </div>
-          <ToggleField
-            label="TextScaled"
-            hint="Ukuran teks ngikutin kotak elemen"
-            checked={element.textScaled}
-            onChange={(checked) => onPatch({ textScaled: checked }, true)}
-          />
-          <ToggleField
-            label="TextWrapped"
-            checked={element.textWrapped}
-            onChange={(checked) => onPatch({ textWrapped: checked }, true)}
-          />
-          <ToggleField
-            label="RichText"
-            hint="Preview fondasi belum render tag rich text"
-            checked={element.richText}
-            onChange={(checked) => onPatch({ richText: checked }, true)}
-          />
-        </Section>
-      )}
-
-      {isImage && (
-        <Section title="Gambar">
-          <TextField
-            label="Image (rbxassetid://…)"
-            value={element.image}
-            placeholder="Tempel link Creator Store / ID"
-            onChange={(value) => onPatch({ image: value })}
-          />
-          <button
-            type="button"
-            className="w-full rounded-lg border-2 border-[#171717] bg-[#38bdf8]/20 px-2 py-2 text-xs font-extrabold hover:bg-[#38bdf8]/35"
-            onClick={() => {
-              const parsed = parseAssetInput(element.image, 1);
-              if (parsed.items.length > 0) {
-                onPatch({ image: `rbxassetid://${parsed.items[0].id}` }, true);
-                onNotice("Image ID dibersihkan jadi rbxassetid. Ingat: decal ≠ image, konversi di Asset ID Extractor kalau gambarnya blank di Studio.");
-              } else {
-                onNotice("ID tidak ketemu dari teks itu. Tempel link Creator Store atau angka ID-nya langsung.");
-              }
-            }}
-          >
-            Bersihkan jadi rbxassetid
-          </button>
-          <SelectField
-            label="ScaleType"
-            value={element.scaleType}
-            options={["Stretch", "Slice", "Tile", "Fit", "Crop"].map((value) => ({
-              value,
-              label: value,
-            }))}
-            onChange={(value) =>
-              onPatch({ scaleType: value as GuiElement["scaleType"] }, true)
-            }
-          />
-          <ColorField
-            label="ImageColor3"
-            value={element.imageColor}
-            onChange={(value) => onPatch({ imageColor: value })}
-          />
-          <TransparencyField
-            label="ImageTransparency"
-            value={element.imageTransparency}
-            onChange={(value) => onPatch({ imageTransparency: value })}
-          />
-          <p className="text-[11px] leading-relaxed text-neutral-500">
-            Preview gambar asli belum dimuat di fondasi — kotak checker itu
-            penanda posisi/ukurannya.
-          </p>
-        </Section>
-      )}
-
-      {element.className === "ScrollingFrame" && (
-        <>
-          {udim2Fields("canvasSize", "CanvasSize (UDim2)")}
-          <Section title="Scrolling">
-            <NumberField
-              label="ScrollBarThickness"
-              min={0}
-              value={element.scrollBarThickness}
-              onChange={(value) => onPatch({ scrollBarThickness: Math.max(0, value) })}
-            />
-          </Section>
-        </>
-      )}
-
-      <Section title="Modifier">
+      <Section title="Modifier" defaultOpen={false}>
         <ToggleField
           label="UICorner"
+          hint="Sudut membulat"
           checked={modifiers.cornerRadius !== null}
           onChange={(checked) =>
             onPatch(
@@ -2115,36 +2598,58 @@ function ElementProperties({
           }
         />
         {modifiers.cornerRadius && (
-          <div className="grid grid-cols-2 gap-2">
-            <NumberField
-              label="Corner Scale"
-              step={0.05}
-              value={modifiers.cornerRadius.scale}
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField
+                label="Corner Scale"
+                step={0.05}
+                value={modifiers.cornerRadius.scale}
+                onChange={(value) =>
+                  onPatch({
+                    modifiers: {
+                      ...modifiers,
+                      cornerRadius: { ...modifiers.cornerRadius!, scale: value },
+                    },
+                  })
+                }
+              />
+              <NumberField
+                label="Corner Offset"
+                value={modifiers.cornerRadius.offset}
+                onChange={(value) =>
+                  onPatch({
+                    modifiers: {
+                      ...modifiers,
+                      cornerRadius: { ...modifiers.cornerRadius!, offset: value },
+                    },
+                  })
+                }
+              />
+            </div>
+            <SliderField
+              label="Geser Corner Offset"
+              value={Math.min(64, Math.max(0, modifiers.cornerRadius.offset))}
+              min={0}
+              max={64}
+              step={1}
+              format={(value) => `${Math.round(value)}px`}
               onChange={(value) =>
                 onPatch({
                   modifiers: {
                     ...modifiers,
-                    cornerRadius: { ...modifiers.cornerRadius!, scale: value },
+                    cornerRadius: {
+                      ...modifiers.cornerRadius!,
+                      offset: Math.round(value),
+                    },
                   },
                 })
               }
             />
-            <NumberField
-              label="Corner Offset"
-              value={modifiers.cornerRadius.offset}
-              onChange={(value) =>
-                onPatch({
-                  modifiers: {
-                    ...modifiers,
-                    cornerRadius: { ...modifiers.cornerRadius!, offset: value },
-                  },
-                })
-              }
-            />
-          </div>
+          </>
         )}
         <ToggleField
           label="UIStroke"
+          hint="Garis tepi"
           checked={modifiers.stroke !== null}
           onChange={(checked) =>
             onPatch(
@@ -2204,6 +2709,7 @@ function ElementProperties({
         )}
         <ToggleField
           label="UIPadding"
+          hint="Jarak isi dari tepi"
           checked={modifiers.padding !== null}
           onChange={(checked) =>
             onPatch(
@@ -2221,10 +2727,17 @@ function ElementProperties({
         />
         {modifiers.padding && (
           <div className="grid grid-cols-2 gap-2">
-            {(["top", "bottom", "left", "right"] as const).map((side) => (
+            {(
+              [
+                ["top", "Padding atas"],
+                ["bottom", "Padding bawah"],
+                ["left", "Padding kiri"],
+                ["right", "Padding kanan"],
+              ] as const
+            ).map(([side, label]) => (
               <NumberField
                 key={side}
-                label={`Padding ${side}`}
+                label={label}
                 value={modifiers.padding![side]}
                 onChange={(value) =>
                   onPatch({

@@ -99,6 +99,13 @@ export interface GuiElement {
   // ScrollingFrame
   canvasSize: UDim2;
   scrollBarThickness: number;
+  // Pengaturan khusus per class (properti Roblox asli, siap export nanti)
+  /** Frame/ScrollingFrame: anak yang keluar kotak dipotong. */
+  clipsDescendants: boolean;
+  /** TextButton/ImageButton: warna berubah saat hover/tekan. */
+  autoButtonColor: boolean;
+  /** TextButton/ImageButton: tombol aktif menerima input di game. */
+  active: boolean;
   modifiers: GuiModifiers;
   children: GuiElement[];
 }
@@ -200,6 +207,9 @@ export function createElement(
     scaleType: "Stretch",
     canvasSize: udim2(0, 0, 2, 0),
     scrollBarThickness: 8,
+    clipsDescendants: false,
+    autoButtonColor: true,
+    active: true,
     modifiers: { cornerRadius: null, stroke: null, padding: null },
     children: [],
     ...overrides,
@@ -570,7 +580,10 @@ export function duplicateElements(
           x: udim(copy.position.x.scale, copy.position.x.offset + offset),
           y: udim(copy.position.y.scale, copy.position.y.offset + offset),
         };
-        copy.name = `${el.name} Copy`;
+        copy.name = uniqueNameAmong(
+          [...elements.map((sibling) => sibling.name), ...next.map((sibling) => sibling.name)],
+          `${el.name} Copy`,
+        );
         newIds.push(copy.id);
         next.push(copy);
       }
@@ -641,6 +654,42 @@ export function reparentElement(
     });
   const next = walk(without);
   return inserted ? next : null;
+}
+
+/** Nama unik dari daftar nama yang sudah dipakai: Frame, Frame2, Frame3, ... */
+export function uniqueNameAmong(existingNames: string[], desired: string): string {
+  const taken = new Set(existingNames);
+  if (!taken.has(desired)) return desired;
+  let suffix = 2;
+  while (taken.has(`${desired}${suffix}`)) suffix += 1;
+  return `${desired}${suffix}`;
+}
+
+/** Semua nama elemen di pohon (buat cek duplikat + nama unik elemen baru). */
+export function collectElementNames(children: GuiElement[]): string[] {
+  return children.flatMap((el) => [el.name, ...collectElementNames(el.children)]);
+}
+
+/** Nama unik buat elemen baru di pohon ini. */
+export function uniqueElementName(children: GuiElement[], desired: string): string {
+  return uniqueNameAmong(collectElementNames(children), desired);
+}
+
+/** Berapa elemen lain yang memakai nama yang sama (Roblox membolehkan, script susah). */
+export function countDuplicateNames(
+  children: GuiElement[],
+  name: string,
+  excludeId: string,
+): number {
+  let count = 0;
+  const walk = (elements: GuiElement[]) => {
+    for (const el of elements) {
+      if (el.id !== excludeId && el.name === name) count += 1;
+      walk(el.children);
+    }
+  };
+  walk(children);
+  return count;
 }
 
 export function countElements(children: GuiElement[]): number {
@@ -726,6 +775,9 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
       : "Stretch") as ImageScaleType,
     canvasSize: sanitizeUDim2(value.canvasSize, base.canvasSize),
     scrollBarThickness: num(value.scrollBarThickness, 8),
+    clipsDescendants: bool(value.clipsDescendants, base.clipsDescendants),
+    autoButtonColor: bool(value.autoButtonColor, base.autoButtonColor),
+    active: bool(value.active, base.active),
     modifiers: {
       cornerRadius: modifiers.cornerRadius
         ? sanitizeUDim(modifiers.cornerRadius, udim(0, 8))
