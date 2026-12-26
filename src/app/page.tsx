@@ -3,10 +3,17 @@ import { ArrowRight, Box, Code2, ShieldCheck, Zap } from "lucide-react";
 import { LIVE_TOOLS } from "@/lib/tools";
 import ToolCard from "@/components/brand/ToolCard";
 import VeroMascot from "@/components/brand/VeroMascot";
+import type { Metadata } from "next";
+import JsonLd from "@/components/seo/JsonLd";
+import { homeMetadata, itemListJsonLd, websiteJsonLd } from "@/lib/seo";
+
+export const metadata: Metadata = homeMetadata();
 
 export default function HomePage() {
   return (
     <div className="overflow-x-clip">
+      <JsonLd data={websiteJsonLd()} />
+      <JsonLd data={itemListJsonLd()} />
       {/* ---------- HERO ---------- */}
       <section className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-12 sm:px-6 lg:grid-cols-2 lg:px-8 lg:pt-16">
         <div>
@@ -20,9 +27,10 @@ export default function HomePage() {
             <span className="text-[#0284c7]">tanpa ribet.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-neutral-600 sm:text-lg">
-            Konversi skybox 360°, hitung Robux, rapikan script Luau, sampai
-            urusan Color3 — langsung dari browser, tanpa instalasi. Sebagian
-            besar proses jalan di perangkat kamu sendiri.
+            Konversi skybox 360°, scan backdoor model, ubah decal jadi
+            Image ID, edit audio, sampai urusan Color3 — langsung dari
+            browser, tanpa instalasi. Sebagian besar proses jalan di
+            perangkat kamu sendiri.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link

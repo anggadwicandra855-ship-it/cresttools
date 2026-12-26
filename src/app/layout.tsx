@@ -4,6 +4,7 @@ import Link from "next/link";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import { SITE_URL } from "@/lib/siteUrl";
+import { SITE_DESCRIPTION } from "@/lib/seo";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,8 +16,6 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const siteDescription =
-  "Tools Roblox tanpa ribet: Skybox Converter 3D, Asset ID Extractor, Robux Tax Calculator, Lua Formatter, dan Color3. Langsung dari browser.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -24,14 +23,16 @@ export const metadata: Metadata = {
     default: "CrestTools — Tools untuk Developer Roblox",
     template: "%s · CrestTools",
   },
-  description: siteDescription,
+  description: SITE_DESCRIPTION,
   applicationName: "CrestTools",
+  alternates: { canonical: "/" },
+  keywords: ["tools roblox", "roblox developer tools", "cresttools"],
   openGraph: {
     type: "website",
     url: SITE_URL,
     siteName: "CrestTools",
     title: "CrestTools — Tools untuk Developer Roblox",
-    description: siteDescription,
+    description: SITE_DESCRIPTION,
     locale: "id_ID",
   },
 };

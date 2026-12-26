@@ -2,8 +2,19 @@ import Link from "next/link";
 import { ArrowLeft, FileText, AlertTriangle, Cpu, ShieldAlert, Sparkles } from "lucide-react";
 
 export const metadata = {
-  title: "Syarat Layanan - CrestTools",
+  title: "Syarat Layanan",
   description: "Syarat dan ketentuan penggunaan platform CrestTools.",
+  alternates: { canonical: "/terms" },
+  openGraph: {
+    type: "website",
+    url: "/terms",
+    siteName: "CrestTools",
+    title: "Syarat Layanan · CrestTools",
+    description: "Syarat dan ketentuan penggunaan platform CrestTools.",
+    locale: "id_ID",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "CrestTools — Tools Roblox, tanpa ribet" }],
+  },
+  twitter: { card: "summary_large_image", images: ["/twitter-image"] },
 };
 
 export default function TermsPage() {
@@ -30,7 +41,7 @@ export default function TermsPage() {
             Syarat Ketentuan
           </h1>
           <p className="text-neutral-600 text-sm sm:text-base">
-            Aturan dan batasan penggunaan platform pengembang CrestTools.
+            Terakhir diperbarui: 26 Desember 2026. Aturan dan batasan penggunaan platform pengembang CrestTools.
           </p>
         </div>
 
@@ -49,10 +60,10 @@ export default function TermsPage() {
           <div className="crest-panel p-6 space-y-4">
             <div className="flex items-center gap-3 text-[#0369a1] font-semibold text-lg">
               <Cpu className="w-5 h-5" />
-              <h2>2. Batasan Kuota & Fair Use</h2>
+              <h2>2. Batas Teknis & Fair Use</h2>
             </div>
             <p className="text-neutral-700 text-sm leading-relaxed">
-              Demi menjaga performa server bagi seluruh pengguna, sistem memberlakukan batas kuota/token harian untuk mode Guest maupun Akun Terdaftar (Free Tier). Penggunaan berlebihan yang terdeteksi dilakukan secara otomatis melalui bot dapat menyebabkan pembatasan akses sementara.
+              CrestTools tidak memakai sistem kuota atau token harian. Yang berlaku adalah batas teknis untuk menjaga layanan tetap sehat, antara lain: auto-upload skybox maksimal 18 upload per pengguna per 10 menit, Asset ID Extractor maksimal 30 permintaan per alamat IP per 10 menit dengan maksimal 10 ID per permintaan, serta batas ukuran file di masing-masing tool. Penggunaan otomatis berlebihan yang membebani infrastruktur dapat dibatasi sementara.
             </p>
           </div>
 
@@ -82,7 +93,7 @@ export default function TermsPage() {
               <h2>5. Fitur Fase Beta</h2>
             </div>
             <p className="text-neutral-700 text-sm leading-relaxed">
-              Karena platform ini masih dalam fase pengembangan Beta, fitur, alokasi limit, dan antarmuka dapat disesuaikan sewaktu-waktu demi meningkatkan performa dan stabilitas layanan.
+              Karena platform ini masih dalam fase pengembangan Beta, fitur, batas teknis, dan antarmuka dapat disesuaikan sewaktu-waktu demi meningkatkan performa dan stabilitas layanan.
             </p>
           </div>
         </div>

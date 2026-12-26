@@ -2,8 +2,19 @@ import Link from "next/link";
 import { ArrowLeft, ShieldCheck, Lock, Database, Key, UserCheck, Trash2 } from "lucide-react";
 
 export const metadata = {
-  title: "Kebijakan Privasi - CrestTools",
+  title: "Kebijakan Privasi",
   description: "Kebijakan privasi dan perlindungan data pengguna di CrestTools.",
+  alternates: { canonical: "/privacy" },
+  openGraph: {
+    type: "website",
+    url: "/privacy",
+    siteName: "CrestTools",
+    title: "Kebijakan Privasi · CrestTools",
+    description: "Kebijakan privasi dan perlindungan data pengguna di CrestTools.",
+    locale: "id_ID",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "CrestTools — Tools Roblox, tanpa ribet" }],
+  },
+  twitter: { card: "summary_large_image", images: ["/twitter-image"] },
 };
 
 export default function PrivacyPage() {
@@ -30,7 +41,7 @@ export default function PrivacyPage() {
             Kebijakan Privasi
           </h1>
           <p className="text-neutral-600 text-sm sm:text-base">
-            Terakhir diperbarui: 11 Oktober 2026. Transparansi pengelolaan data Anda di platform CrestTools.
+            Terakhir diperbarui: 26 Desember 2026. Transparansi pengelolaan data Anda di platform CrestTools.
           </p>
         </div>
 
@@ -52,7 +63,7 @@ export default function PrivacyPage() {
               <h2>2. Tujuan Penggunaan Data</h2>
             </div>
             <p className="text-neutral-700 text-sm leading-relaxed">
-              Informasi profil Anda digunakan khusus untuk identifikasi sesi akun di platform, menampilkan identitas pada dasbor pengguna, serta mencatat alokasi kuota/token penggunaan tools harian Anda.
+              Informasi profil Anda digunakan khusus untuk identifikasi sesi akun di platform dan menampilkan identitas pada halaman profil Anda. CrestTools tidak menjalankan sistem kuota atau token penggunaan; tools dapat dipakai tanpa login, dan login hanya diperlukan untuk fitur auto-upload skybox ke Roblox.
             </p>
           </div>
 
@@ -68,8 +79,18 @@ export default function PrivacyPage() {
 
           <div className="crest-panel p-6 space-y-4">
             <div className="flex items-center gap-3 text-[#0369a1] font-semibold text-lg">
+              <Database className="w-5 h-5" />
+              <h2>4. Pemrosesan File di Tools</h2>
+            </div>
+            <p className="text-neutral-700 text-sm leading-relaxed">
+              Sebagian besar tools memproses file langsung di browser Anda dan file tidak dikirim ke server kami: RBXMX Inspector, Audio Editor, Lua Formatter, Color Palette, Robux Tax Calculator, Image Upscaler, dan konversi Skybox Converter. Pengecualiannya: auto-upload skybox mengirim gambar hasil konversi beserta API key Anda melalui server kami ke Roblox, dan Asset ID Extractor mengirim ID asset yang Anda tempel melalui server kami ke API publik Roblox untuk mengambil nama, thumbnail, dan Image ID di dalam decal.
+            </p>
+          </div>
+
+          <div className="crest-panel p-6 space-y-4">
+            <div className="flex items-center gap-3 text-[#0369a1] font-semibold text-lg">
               <Lock className="w-5 h-5" />
-              <h2>4. Kebijakan Pihak Ketiga & Infrastruktur</h2>
+              <h2>5. Kebijakan Pihak Ketiga & Infrastruktur</h2>
             </div>
             <p className="text-neutral-700 text-sm leading-relaxed">
               Kami menggunakan layanan Supabase untuk manajemen autentikasi yang aman. CrestTools berkomitmen penuh untuk <strong>tidak pernah menjual, menyewakan, atau membagikan</strong> data pribadi Anda kepada pihak mana pun untuk keperluan pemasaran atau iklan.
@@ -79,10 +100,10 @@ export default function PrivacyPage() {
           <div className="crest-panel p-6 space-y-4">
             <div className="flex items-center gap-3 text-rose-400 font-semibold text-lg">
               <Trash2 className="w-5 h-5" />
-              <h2>5. Hak Pengguna & Penghapusan Akun</h2>
+              <h2>6. Hak Pengguna & Penghapusan Akun</h2>
             </div>
             <p className="text-neutral-700 text-sm leading-relaxed">
-              Anda berhak meminta penghapusan akun beserta seluruh riwayat alokasi token dari sistem kami kapan saja. Untuk pengajuan penghapusan data, Anda dapat menghubungi tim pengembang melalui menu Pengaturan Pengguna.
+              Anda berhak meminta penghapusan akun Anda dari sistem kami kapan saja. Untuk pengajuan penghapusan data, Anda dapat menghubungi tim pengembang melalui menu Pengaturan Pengguna.
             </p>
           </div>
         </div>

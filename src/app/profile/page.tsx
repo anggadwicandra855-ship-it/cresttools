@@ -3,11 +3,12 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { User, Mail, Shield, Key, LogOut, Sparkles } from "lucide-react";
+import type { User } from "@supabase/supabase-js";
+import { Mail, Shield, LogOut } from "lucide-react";
 
 export default function ProfilePage() {
     const router = useRouter();
-    const [user, setUser] = useState<any>(null);
+    const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -63,9 +64,6 @@ export default function ProfilePage() {
                                 <h1 className="text-2xl font-bold text-neutral-950 font-sans">
                                     {metadata.full_name || "Developer"}
                                 </h1>
-                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 border border-sky-500/30 px-3 py-0.5 text-xs font-mono font-bold text-[#0369a1]">
-                                    <Sparkles className="h-3 w-3" /> FREE TIER
-                                </span>
                             </div>
                             <p className="text-neutral-600 text-sm flex items-center justify-center sm:justify-start gap-2">
                                 <Mail className="h-4 w-4 text-neutral-500" /> {user.email}
@@ -86,7 +84,7 @@ export default function ProfilePage() {
                 </div>
 
                 {/* Grid Stats & Details */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                     <div className="crest-panel p-5 space-y-3">
                         <div className="flex items-center gap-2 text-neutral-700 font-semibold text-sm">
                             <Shield className="h-4 w-4 text-[#0369a1]" /> Status Akun
@@ -101,18 +99,6 @@ export default function ProfilePage() {
                         </div>
                     </div>
 
-                    <div className="crest-panel p-5 space-y-3">
-                        <div className="flex items-center gap-2 text-neutral-700 font-semibold text-sm">
-                            <Key className="h-4 w-4 text-[#0369a1]" /> Kuota AI & API Tools
-                        </div>
-                        <div className="space-y-1">
-                            <p className="text-xs text-neutral-600">Penggunaan Token Harian</p>
-                            <p className="text-sm font-bold text-neutral-950 font-mono">0 / 500 Token</p>
-                        </div>
-                        <div className="w-full bg-[#e8e2d4] rounded-full h-1.5 overflow-hidden">
-                            <div className="bg-sky-500 h-full w-[0%]" />
-                        </div>
-                    </div>
                 </div>
 
             </div>
