@@ -1,0 +1,2244 @@
+"use client";
+
+// GUI Builder — fondasi editor (PR 1 dari brief).
+// Canvas, layers, dan properties semua membaca/menulis pohon elemen yang
+// sama di src/lib/guiBuilder.ts. Export .rbxmx, preview device, dan
+// auto-scale menyusul di PR berikutnya; UI jujur soal itu (badge FONDASI).
+//
+// Sidebar: semua toolbar/menu edit/tools tinggal di sidebar kiri. Di HP
+// default-nya ciut jadi rel ikon saja (teks hilang), bisa dibuka jadi
+// ikon + teks. Layers/properties di HP jadi drawer dari ikon sidebar.
+// Pola ini disiapkan dari fondasi supaya plugin/tools GUI berikutnya
+// tinggal masuk sidebar yang sama.
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
+  FilePlus,
+  Frame,
+  GalleryVertical,
+  Image as ImageIcon,
+  Layers,
+  LayoutTemplate,
+  ListIndentDecrease,
+  ListIndentIncrease,
+  Lock,
+  LockOpen,
+  Magnet,
+  Maximize,
+  MousePointerClick,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Redo2,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash,
+  Type,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
+  GUI_CLASS_NAMES,
+  LOGICAL_CANVAS,
+  ROBLOX_FONTS,
+  absoluteRects,
+  addElement,
+  countElements,
+  createBlankProject,
+  createElement,
+  createHudTemplate,
+  duplicateElements,
+  findElement,
+  isDescendantOf,
+  rectToUDim2,
+  removeElements,
+  reorderElement,
+  reparentElement,
+  sanitizeProject,
+  snapRect,
+  updateElement,
+  type GuiClassName,
+  type GuiElement,
+  type GuiProject,
+  type Rect,
+} from "@/lib/guiBuilder";
+import { parseAssetInput } from "@/lib/assetIdParser";
+
+const AUTOSAVE_KEY = "cresttools-gui-builder-autosave-v1";
+const ROOT_RECT: Rect = { x: 0, y: 0, width: LOGICAL_CANVAS.width, height: LOGICAL_CANVAS.height };
+const GRID = 8;
+
+const CLASS_ICONS: Record<GuiClassName, React.ComponentType<{ className?: string }>> = {
+  Frame: Frame,
+  TextLabel: Type,
+  TextButton: MousePointerClick,
+  ImageLabel: ImageIcon,
+  ImageButton: MousePointerClick,
+  ScrollingFrame: GalleryVertical,
+};
+
+const CLASS_LABELS: Record<GuiClassName, string> = {
+  Frame: "Frame",
+  TextLabel: "TextLabel",
+  TextButton: "TextButton",
+  ImageLabel: "ImageLabel",
+  ImageButton: "ImageButton",
+  ScrollingFrame: "ScrollingFrame",
+};
+
+function hexToRgba(hex: string, alpha: number): string {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return hex;
+  const value = parseInt(match[1], 16);
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
+}
+
+const round = (value: number, digits = 4) => {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+};
+
+type SidebarMode = "auto" | "open" | "closed";
+type MobilePanel = "layers" | "properties" | null;
+
+interface DragState {
+  kind: "move" | "resize";
+  handle: string;
+  startX: number;
+  startY: number;
+  startProject: GuiProject;
+  /** Rect awal tiap elemen yang ikut bergerak + rect parent-nya. */
+  items: { id: string; rect: Rect; parentRect: Rect; element: GuiElement }[];
+  primaryId: string;
+  moved: boolean;
+}
+
+export default function GuiBuilderPage() {
+  const [project, setProject] = useState<GuiProject>(() => createHudTemplate());
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>("auto");
+  const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
+  const [zoom, setZoom] = useState(1);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
+  const [canvasArea, setCanvasArea] = useState({ width: 960, height: 540 });
+
+  const [history, setHistory] = useState<{ past: GuiProject[]; future: GuiProject[] }>({
+    past: [],
+    future: [],
+  });
+  const [transientSnapshot, setTransientSnapshot] = useState<GuiProject | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [autosaveLoaded, setAutosaveLoaded] = useState(false);
+  const canvasAreaRef = useRef<HTMLDivElement | null>(null);
+
+  const children = project.root.children;
+  const rects = useMemo(() => absoluteRects(children, ROOT_RECT), [children]);
+  const primaryId = selectedIds[selectedIds.length - 1] ?? null;
+  const primary = primaryId ? findElement(children, primaryId)?.element ?? null : null;
+  const elementCount = useMemo(() => countElements(children), [children]);
+
+  const fitScale = Math.min(
+    Math.max(canvasArea.width - 32, 160) / LOGICAL_CANVAS.width,
+    Math.max(canvasArea.height - 32, 120) / LOGICAL_CANVAS.height,
+  );
+  const scale = fitScale * zoom;
+
+  // --- riwayat undo/redo -------------------------------------------------
+  const pushHistory = useCallback((snapshot: GuiProject) => {
+    setHistory((current) => ({
+      past: [...current.past.slice(-59), snapshot],
+      future: [],
+    }));
+  }, []);
+
+  const commit = useCallback(
+    (next: GuiProject) => {
+      setTransientSnapshot(null);
+      pushHistory(project);
+      setProject(next);
+    },
+    [project, pushHistory],
+  );
+
+  const commitChildren = useCallback(
+    (nextChildren: GuiElement[]) => {
+      if (nextChildren === children) return;
+      commit({ ...project, root: { ...project.root, children: nextChildren } });
+    },
+    [children, commit, project],
+  );
+
+  const undo = useCallback(() => {
+    const past = history.past;
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    setHistory({
+      past: past.slice(0, -1),
+      future: [project, ...history.future],
+    });
+    setProject(previous);
+    setSelectedIds((ids) =>
+      ids.filter((id) => findElement(previous.root.children, id) !== null),
+    );
+  }, [history, project]);
+
+  const redo = useCallback(() => {
+    const future = history.future;
+    if (future.length === 0) return;
+    const [next, ...rest] = future;
+    setHistory({ future: rest, past: [...history.past, project] });
+    setProject(next);
+  }, [history, project]);
+
+  // Edit berkelanjutan (ketik di properties): snapshot diambil saat fokus,
+  // riwayat baru dicatat saat blur — undo tidak spam per ketikan.
+  const beginTransient = useCallback(() => {
+    setTransientSnapshot((current) => current ?? project);
+  }, [project]);
+
+  const endTransient = useCallback(() => {
+    if (transientSnapshot && transientSnapshot !== project) {
+      pushHistory(transientSnapshot);
+    }
+    setTransientSnapshot(null);
+  }, [project, pushHistory, transientSnapshot]);
+
+  const patchPrimary = useCallback(
+    (patch: Partial<GuiElement>, record = false) => {
+      if (!primaryId) return;
+      const nextChildren = updateElement(children, primaryId, patch);
+      if (record) commitChildren(nextChildren);
+      else setProject({ ...project, root: { ...project.root, children: nextChildren } });
+    },
+    [children, commitChildren, primaryId, project],
+  );
+
+  // --- autosave localStorage --------------------------------------------
+  useEffect(() => {
+    // Baca autosave sekali setelah mount (localStorage tidak ada di server).
+    queueMicrotask(() => {
+      try {
+        const raw = localStorage.getItem(AUTOSAVE_KEY);
+        if (raw) {
+          const restored = sanitizeProject(JSON.parse(raw));
+          if (restored) {
+            setProject(restored);
+            setNotice("Project terakhir lu kebuka lagi dari autosave browser ini.");
+          }
+        }
+      } catch {
+        /* autosave rusak: abaikan, mulai dari template */
+      }
+      setAutosaveLoaded(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!autosaveLoaded) return;
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(project));
+        setAutosavedAt(
+          new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+        );
+      } catch {
+        /* storage penuh/diblokir: editor tetap jalan tanpa autosave */
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [autosaveLoaded, project]);
+
+  // --- ukur area canvas buat skala fit -----------------------------------
+  useEffect(() => {
+    const node = canvasAreaRef.current;
+    if (!node) return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        setCanvasArea({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height,
+        });
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // --- aksi elemen --------------------------------------------------------
+  const addNewElement = useCallback(
+    (className: GuiClassName) => {
+      const parentId =
+        primary && !primary.editorLocked ? primary.id : null;
+      const element = createElement(className);
+      if (parentId) {
+        element.position = { x: { scale: 0.5, offset: 0 }, y: { scale: 0.5, offset: 0 } };
+        setExpandedIds((ids) => (ids.includes(parentId) ? ids : [...ids, parentId]));
+      }
+      commitChildren(addElement(children, parentId, element));
+      setSelectedIds([element.id]);
+      setNotice(
+        parentId
+          ? `${className} ditambah di dalam ${primary?.name}.`
+          : `${className} ditambah ke ScreenGui.`,
+      );
+    },
+    [children, commitChildren, primary],
+  );
+
+  const deleteSelected = useCallback(() => {
+    const deletable = selectedIds.filter((id) => {
+      const found = findElement(children, id);
+      return found && !found.element.editorLocked;
+    });
+    if (deletable.length === 0) return;
+    commitChildren(removeElements(children, deletable));
+    setSelectedIds([]);
+  }, [children, commitChildren, selectedIds]);
+
+  const duplicateSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const result = duplicateElements(children, selectedIds);
+    if (result.newIds.length === 0) return;
+    commitChildren(result.children);
+    setSelectedIds(result.newIds);
+  }, [children, commitChildren, selectedIds]);
+
+  const replaceProject = useCallback(
+    (next: GuiProject, message: string) => {
+      commit(next);
+      setSelectedIds([]);
+      setExpandedIds([]);
+      setNotice(message);
+    },
+    [commit],
+  );
+
+  const loadTemplate = useCallback(
+    (kind: "hud" | "blank") => {
+      if (
+        elementCount > 0 &&
+        !window.confirm(
+          "Ganti isi canvas sekarang? Project yang lagi dibuka bakal ketimpa (masih bisa undo).",
+        )
+      ) {
+        return;
+      }
+      replaceProject(
+        kind === "hud" ? createHudTemplate() : createBlankProject(),
+        kind === "hud" ? "Template HUD dimuat." : "Canvas kosong siap. Tambah elemen dari sidebar.",
+      );
+    },
+    [elementCount, replaceProject],
+  );
+
+  const resetAutosave = useCallback(() => {
+    if (
+      !window.confirm(
+        "Hapus autosave dan balik ke template HUD? Ini tidak bisa di-undo dari storage, tapi canvas sekarang masih bisa di-undo sekali.",
+      )
+    ) {
+      return;
+    }
+    try {
+      localStorage.removeItem(AUTOSAVE_KEY);
+    } catch {
+      /* abaikan */
+    }
+    replaceProject(createHudTemplate(), "Autosave dihapus, template HUD dimuat ulang.");
+  }, [replaceProject]);
+
+  // --- keyboard -----------------------------------------------------------
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redo();
+        return;
+      }
+      if (typing) return;
+      if (mod && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        duplicateSelected();
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        deleteSelected();
+        return;
+      }
+      if (event.key === "Escape") {
+        setSelectedIds([]);
+        setMobilePanel(null);
+        return;
+      }
+      const arrows: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const arrow = arrows[event.key];
+      if (arrow && selectedIds.length > 0) {
+        event.preventDefault();
+        const step = event.shiftKey ? 10 : 1;
+        let nextChildren = children;
+        for (const id of selectedIds) {
+          const found = findElement(nextChildren, id);
+          if (!found || found.element.editorLocked) continue;
+          const el = found.element;
+          nextChildren = updateElement(nextChildren, id, {
+            position: {
+              x: { scale: el.position.x.scale, offset: el.position.x.offset + arrow[0] * step },
+              y: { scale: el.position.y.scale, offset: el.position.y.offset + arrow[1] * step },
+            },
+          });
+        }
+        commitChildren(nextChildren);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [children, commitChildren, deleteSelected, duplicateSelected, redo, selectedIds, undo]);
+
+  // --- drag & resize di canvas -------------------------------------------
+  const toLogical = useCallback(
+    (event: React.PointerEvent) => {
+      const canvas = (event.currentTarget as HTMLElement).closest(
+        "[data-gui-canvas]",
+      );
+      const rect = canvas?.getBoundingClientRect();
+      if (!rect) return { x: 0, y: 0 };
+      return {
+        x: (event.clientX - rect.left) / scale,
+        y: (event.clientY - rect.top) / scale,
+      };
+    },
+    [scale],
+  );
+
+  /** Elemen terpilih yang tidak ikut terangkut parent-nya sendiri. */
+  const topLevelSelected = useCallback(
+    (ids: string[]) =>
+      ids.filter(
+        (id) =>
+          !ids.some((other) => other !== id && isDescendantOf(children, other, id)),
+      ),
+    [children],
+  );
+
+  const startDrag = useCallback(
+    (
+      event: React.PointerEvent,
+      kind: "move" | "resize",
+      handle: string,
+      clickedId: string,
+    ) => {
+      const clicked = findElement(children, clickedId);
+      if (!clicked) return;
+      let ids = selectedIds;
+      if (kind === "move" && !ids.includes(clickedId)) {
+        ids = event.shiftKey ? [...ids, clickedId] : [clickedId];
+        setSelectedIds(ids);
+      }
+      if (kind === "resize") ids = [clickedId];
+      const movable = topLevelSelected(ids).filter((id) => {
+        const found = findElement(children, id);
+        return found && !found.element.editorLocked && !found.element.editorHidden;
+      });
+      if (movable.length === 0) return;
+      const items = movable.map((id) => {
+        const found = findElement(children, id)!;
+        const parentRect = found.parentId
+          ? rects.get(found.parentId) ?? ROOT_RECT
+          : ROOT_RECT;
+        return {
+          id,
+          rect: rects.get(id) ?? ROOT_RECT,
+          parentRect,
+          element: found.element,
+        };
+      });
+      const point = toLogical(event);
+      setDrag({
+        kind,
+        handle,
+        startX: point.x,
+        startY: point.y,
+        startProject: project,
+        items,
+        primaryId: clickedId,
+        moved: false,
+      });
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    },
+    [children, project, rects, selectedIds, toLogical, topLevelSelected],
+  );
+
+  const snapTargetsFor = useCallback(
+    (primaryItem: DragState["items"][number]) => {
+      const found = findElement(children, primaryItem.id);
+      const targetsX = [
+        primaryItem.parentRect.x,
+        primaryItem.parentRect.x + primaryItem.parentRect.width / 2,
+        primaryItem.parentRect.x + primaryItem.parentRect.width,
+      ];
+      const targetsY = [
+        primaryItem.parentRect.y,
+        primaryItem.parentRect.y + primaryItem.parentRect.height / 2,
+        primaryItem.parentRect.y + primaryItem.parentRect.height,
+      ];
+      if (found) {
+        for (const sibling of found.siblings) {
+          if (sibling.id === primaryItem.id) continue;
+          const siblingRect = rects.get(sibling.id);
+          if (!siblingRect) continue;
+          targetsX.push(
+            siblingRect.x,
+            siblingRect.x + siblingRect.width / 2,
+            siblingRect.x + siblingRect.width,
+          );
+          targetsY.push(
+            siblingRect.y,
+            siblingRect.y + siblingRect.height / 2,
+            siblingRect.y + siblingRect.height,
+          );
+        }
+      }
+      return { targetsX, targetsY };
+    },
+    [children, rects],
+  );
+
+  const onCanvasPointerMove = useCallback(
+    (event: React.PointerEvent) => {
+      if (!drag) return;
+      const point = toLogical(event);
+      const dx = point.x - drag.startX;
+      const dy = point.y - drag.startY;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 1.5) return;
+      if (!drag.moved) setDrag({ ...drag, moved: true });
+      const primaryItem =
+        drag.items.find((item) => item.id === drag.primaryId) ?? drag.items[0];
+      let nextChildren = drag.startProject.root.children;
+
+      if (drag.kind === "move") {
+        let proposed: Rect = {
+          ...primaryItem.rect,
+          x: primaryItem.rect.x + dx,
+          y: primaryItem.rect.y + dy,
+        };
+        let guideX: number | null = null;
+        let guideY: number | null = null;
+        if (snapEnabled) {
+          const { targetsX, targetsY } = snapTargetsFor(primaryItem);
+          const snapped = snapRect(proposed, targetsX, targetsY, GRID, 7);
+          proposed = snapped.rect;
+          guideX = snapped.guideX;
+          guideY = snapped.guideY;
+        }
+        setGuides({ x: guideX, y: guideY });
+        const appliedDx = proposed.x - primaryItem.rect.x;
+        const appliedDy = proposed.y - primaryItem.rect.y;
+        for (const item of drag.items) {
+          const rect: Rect = {
+            ...item.rect,
+            x: item.rect.x + appliedDx,
+            y: item.rect.y + appliedDy,
+          };
+          const converted = rectToUDim2(rect, item.parentRect, item.element.anchorPoint, {
+            position: item.element.position,
+            size: item.element.size,
+          });
+          nextChildren = updateElement(nextChildren, item.id, {
+            position: {
+              x: { scale: converted.position.x.scale, offset: round(converted.position.x.offset, 2) },
+              y: { scale: converted.position.y.scale, offset: round(converted.position.y.offset, 2) },
+            },
+          });
+        }
+      } else {
+        const item = primaryItem;
+        let { x, y, width, height } = item.rect;
+        const handle = drag.handle;
+        if (handle.includes("e")) width = item.rect.width + dx;
+        if (handle.includes("s")) height = item.rect.height + dy;
+        if (handle.includes("w")) {
+          x = item.rect.x + dx;
+          width = item.rect.width - dx;
+        }
+        if (handle.includes("n")) {
+          y = item.rect.y + dy;
+          height = item.rect.height - dy;
+        }
+        if (snapEnabled) {
+          const { targetsX, targetsY } = snapTargetsFor(item);
+          const snapEdge = (value: number, targets: number[]) => {
+            let best = value;
+            let bestDelta = 7;
+            for (const target of targets) {
+              if (Math.abs(target - value) < bestDelta) {
+                bestDelta = Math.abs(target - value);
+                best = target;
+              }
+            }
+            if (best === value) {
+              const gridValue = Math.round(value / GRID) * GRID;
+              if (Math.abs(gridValue - value) <= 7) best = gridValue;
+            }
+            return best;
+          };
+          if (handle.includes("e")) width = snapEdge(x + width, targetsX) - x;
+          if (handle.includes("w")) {
+            const snappedX = snapEdge(x, targetsX);
+            width += x - snappedX;
+            x = snappedX;
+          }
+          if (handle.includes("s")) height = snapEdge(y + height, targetsY) - y;
+          if (handle.includes("n")) {
+            const snappedY = snapEdge(y, targetsY);
+            height += y - snappedY;
+            y = snappedY;
+          }
+        }
+        width = Math.max(8, width);
+        height = Math.max(8, height);
+        if (handle.includes("w")) x = item.rect.x + item.rect.width - width;
+        if (handle.includes("n")) y = item.rect.y + item.rect.height - height;
+        const converted = rectToUDim2(
+          { x, y, width, height },
+          item.parentRect,
+          item.element.anchorPoint,
+          { position: item.element.position, size: item.element.size },
+        );
+        nextChildren = updateElement(nextChildren, item.id, {
+          position: {
+            x: { scale: converted.position.x.scale, offset: round(converted.position.x.offset, 2) },
+            y: { scale: converted.position.y.scale, offset: round(converted.position.y.offset, 2) },
+          },
+          size: {
+            x: { scale: converted.size.x.scale, offset: round(converted.size.x.offset, 2) },
+            y: { scale: converted.size.y.scale, offset: round(converted.size.y.offset, 2) },
+          },
+        });
+      }
+      setProject({
+        ...drag.startProject,
+        root: { ...drag.startProject.root, children: nextChildren },
+      });
+    },
+    [drag, snapEnabled, snapTargetsFor, toLogical],
+  );
+
+  const endDrag = useCallback(() => {
+    setGuides({ x: null, y: null });
+    if (drag?.moved) pushHistory(drag.startProject);
+    setDrag(null);
+  }, [drag, pushHistory]);
+
+  const selectFromCanvas = useCallback(
+    (event: React.PointerEvent, id: string) => {
+      event.stopPropagation();
+      if (event.shiftKey) {
+        setSelectedIds((ids) =>
+          ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id],
+        );
+        return;
+      }
+      if (!selectedIds.includes(id)) setSelectedIds([id]);
+      startDrag(event, "move", "", id);
+    },
+    [selectedIds, startDrag],
+  );
+
+  // --- render elemen canvas ----------------------------------------------
+  const renderElement = (element: GuiElement): React.ReactNode => {
+    const rect = rects.get(element.id);
+    if (!rect) return null;
+    const isText = element.className === "TextLabel" || element.className === "TextButton";
+    const isImage = element.className === "ImageLabel" || element.className === "ImageButton";
+    const ghost = element.editorHidden || !element.visible;
+    const corner = element.modifiers.cornerRadius;
+    const borderRadius = corner
+      ? Math.max(0, corner.scale * Math.min(rect.width, rect.height) + corner.offset) * scale
+      : 0;
+    const stroke = element.modifiers.stroke;
+    const padding = element.modifiers.padding;
+    const fontSize = element.textScaled
+      ? Math.max(8, rect.height * 0.42) * scale
+      : element.textSize * scale;
+    return (
+      <div
+        key={element.id}
+        role="button"
+        aria-label={`${element.className} ${element.name}`}
+        tabIndex={-1}
+        onPointerDown={(event) => selectFromCanvas(event, element.id)}
+        className={`absolute touch-none select-none ${
+          element.editorLocked ? "cursor-not-allowed" : "cursor-move"
+        }`}
+        style={{
+          left: rect.x * scale,
+          top: rect.y * scale,
+          width: Math.max(2, rect.width * scale),
+          height: Math.max(2, rect.height * scale),
+          zIndex: element.zIndex,
+          transform: element.rotation ? `rotate(${element.rotation}deg)` : undefined,
+          backgroundColor: hexToRgba(
+            element.backgroundColor,
+            1 - element.backgroundTransparency,
+          ),
+          border:
+            element.borderSizePixel > 0
+              ? `${element.borderSizePixel * scale}px solid #171717`
+              : undefined,
+          borderRadius,
+          boxShadow: stroke
+            ? `inset 0 0 0 ${Math.max(1, stroke.thickness * scale)}px ${hexToRgba(
+                stroke.color,
+                1 - stroke.transparency,
+              )}`
+            : undefined,
+          opacity: ghost ? 0.3 : 1,
+          outline: ghost ? "1px dashed #0369a1" : undefined,
+          outlineOffset: -1,
+          overflow: "hidden",
+          display: "flex",
+          alignItems:
+            element.textYAlignment === "Top"
+              ? "flex-start"
+              : element.textYAlignment === "Bottom"
+                ? "flex-end"
+                : "center",
+          justifyContent:
+            element.textXAlignment === "Left"
+              ? "flex-start"
+              : element.textXAlignment === "Right"
+                ? "flex-end"
+                : "center",
+          padding: padding
+            ? `${padding.top * scale}px ${padding.right * scale}px ${padding.bottom * scale}px ${padding.left * scale}px`
+            : undefined,
+        }}
+      >
+        {isText && (
+          <span
+            className="pointer-events-none w-full"
+            style={{
+              color: element.textColor,
+              fontSize,
+              fontWeight: element.font.toLowerCase().includes("bold") ||
+              element.font.toLowerCase().includes("black")
+                ? 800
+                : 500,
+              textAlign:
+                element.textXAlignment === "Left"
+                  ? "left"
+                  : element.textXAlignment === "Right"
+                    ? "right"
+                    : "center",
+              whiteSpace: element.textWrapped ? "pre-wrap" : "nowrap",
+              overflow: "hidden",
+              lineHeight: 1.15,
+            }}
+          >
+            {element.text}
+          </span>
+        )}
+        {isImage && (
+          <span
+            className="pointer-events-none flex h-full w-full flex-col items-center justify-center gap-1 text-center"
+            style={{
+              color: "#0369a1",
+              fontSize: Math.max(9, 11 * scale),
+              opacity: 1 - element.imageTransparency,
+              backgroundImage:
+                "repeating-conic-gradient(rgba(23,23,23,0.08) 0% 25%, transparent 0% 50%)",
+              backgroundSize: `${16 * scale}px ${16 * scale}px`,
+            }}
+          >
+            <ImageIcon className="h-5 w-5" />
+            <span className="max-w-full truncate px-1 font-mono">
+              {element.image || "belum ada Image ID"}
+            </span>
+          </span>
+        )}
+        {element.className === "ScrollingFrame" && (
+          <span
+            className="pointer-events-none absolute top-1 right-1 bottom-1 rounded-full bg-[#171717]/35"
+            style={{ width: Math.max(3, element.scrollBarThickness * scale) }}
+          />
+        )}
+        {element.children.map(renderElement)}
+      </div>
+    );
+  };
+
+  const handles = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
+  const handleCursor: Record<string, string> = {
+    nw: "cursor-nwse-resize",
+    se: "cursor-nwse-resize",
+    ne: "cursor-nesw-resize",
+    sw: "cursor-nesw-resize",
+    n: "cursor-ns-resize",
+    s: "cursor-ns-resize",
+    e: "cursor-ew-resize",
+    w: "cursor-ew-resize",
+  };
+  const handlePosition = (handle: string, rect: Rect) => {
+    const x = handle.includes("w")
+      ? rect.x
+      : handle.includes("e")
+        ? rect.x + rect.width
+        : rect.x + rect.width / 2;
+    const y = handle.includes("n")
+      ? rect.y
+      : handle.includes("s")
+        ? rect.y + rect.height
+        : rect.y + rect.height / 2;
+    return { left: x * scale - 6, top: y * scale - 6 };
+  };
+
+  // --- sidebar -------------------------------------------------------------
+  const labelClass =
+    sidebarMode === "open"
+      ? "inline"
+      : sidebarMode === "closed"
+        ? "hidden"
+        : "hidden lg:inline";
+  const sidebarWidthClass =
+    sidebarMode === "open"
+      ? "w-52"
+      : sidebarMode === "closed"
+        ? "w-14"
+        : "w-14 lg:w-56";
+  const toggleSidebar = () => {
+    if (sidebarMode === "auto") {
+      setSidebarMode(window.innerWidth >= 1024 ? "closed" : "open");
+    } else {
+      setSidebarMode(sidebarMode === "open" ? "closed" : "open");
+    }
+  };
+
+  const sidebarButton = (
+    key: string,
+    icon: React.ReactNode,
+    label: string,
+    onClick: () => void,
+    options: { disabled?: boolean; active?: boolean; className?: string } = {},
+  ) => (
+    <button
+      key={key}
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={options.disabled}
+      onClick={onClick}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+        options.active
+          ? "bg-[#38bdf8] text-[#171717]"
+          : "text-[#faf6ee] hover:bg-white/10"
+      } ${options.className ?? ""}`}
+    >
+      <span className="shrink-0">{icon}</span>
+      <span className={`truncate ${labelClass}`}>{label}</span>
+    </button>
+  );
+
+  const sidebarSection = (title: string) => (
+    <p
+      className={`px-2.5 pt-3 pb-1 font-mono text-[10px] font-bold tracking-widest text-[#38bdf8] uppercase ${
+        sidebarMode === "closed" ? "hidden" : "hidden lg:block"
+      } ${sidebarMode === "open" ? "!block" : ""}`}
+    >
+      {title}
+    </p>
+  );
+
+  // --- layers ---------------------------------------------------------------
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((ids) =>
+      ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id],
+    );
+
+  const patchById = (id: string, patch: Partial<GuiElement>) =>
+    commitChildren(updateElement(children, id, patch));
+
+  const indentElement = (id: string) => {
+    const found = findElement(children, id);
+    if (!found || found.index === 0) return;
+    const previousSibling = found.siblings[found.index - 1];
+    const next = reparentElement(children, id, previousSibling.id);
+    if (next) {
+      commitChildren(next);
+      setExpandedIds((ids) =>
+        ids.includes(previousSibling.id) ? ids : [...ids, previousSibling.id],
+      );
+    }
+  };
+
+  const outdentElement = (id: string) => {
+    const found = findElement(children, id);
+    if (!found || found.parentId === null) return;
+    const parent = findElement(children, found.parentId);
+    if (!parent) return;
+    const next = reparentElement(children, id, parent.parentId, parent.index + 1);
+    if (next) commitChildren(next);
+  };
+
+  const renderLayerRows = (elements: GuiElement[], depth: number): React.ReactNode =>
+    elements.map((element) => {
+      const Icon = CLASS_ICONS[element.className];
+      const expanded = expandedIds.includes(element.id);
+      const selected = selectedIds.includes(element.id);
+      return (
+        <div key={element.id}>
+          <div
+            className={`group flex items-center gap-1 rounded-lg pr-1 ${
+              selected ? "bg-[#38bdf8]/25" : "hover:bg-black/5"
+            }`}
+            style={{ paddingLeft: 4 + depth * 14 }}
+          >
+            <button
+              type="button"
+              aria-label={expanded ? "Ciutkan" : "Buka anak elemen"}
+              className={`shrink-0 rounded p-0.5 text-neutral-500 ${
+                element.children.length === 0 ? "invisible" : ""
+              }`}
+              onClick={() => toggleExpanded(element.id)}
+            >
+              {expanded ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
+              onClick={(event) => {
+                if (event.shiftKey) {
+                  setSelectedIds((ids) =>
+                    ids.includes(element.id)
+                      ? ids.filter((other) => other !== element.id)
+                      : [...ids, element.id],
+                  );
+                } else {
+                  setSelectedIds([element.id]);
+                }
+              }}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0 text-[#0369a1]" />
+              <span
+                className={`truncate text-xs font-bold ${
+                  element.editorHidden || !element.visible
+                    ? "text-neutral-400 line-through"
+                    : "text-neutral-900"
+                }`}
+              >
+                {element.name}
+              </span>
+              <span className="shrink-0 font-mono text-[9px] text-neutral-400">
+                {element.className}
+              </span>
+            </button>
+            <span className="flex shrink-0 items-center">
+              <button
+                type="button"
+                title="Naikkan urutan (lebih di atas)"
+                aria-label={`Naikkan ${element.name}`}
+                className="rounded p-1 text-neutral-500 hover:text-[#0369a1]"
+                onClick={() => commitChildren(reorderElement(children, element.id, 1))}
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Turunkan urutan"
+                aria-label={`Turunkan ${element.name}`}
+                className="rounded p-1 text-neutral-500 hover:text-[#0369a1]"
+                onClick={() => commitChildren(reorderElement(children, element.id, -1))}
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Masukkan ke elemen di atasnya (jadi anak)"
+                aria-label={`Jadikan ${element.name} anak elemen di atasnya`}
+                className="rounded p-1 text-neutral-500 hover:text-[#0369a1]"
+                onClick={() => indentElement(element.id)}
+              >
+                <ListIndentIncrease className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Keluarkan dari parent"
+                aria-label={`Keluarkan ${element.name} dari parent`}
+                className="rounded p-1 text-neutral-500 hover:text-[#0369a1]"
+                onClick={() => outdentElement(element.id)}
+              >
+                <ListIndentDecrease className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title={element.editorLocked ? "Buka kunci" : "Kunci di editor"}
+                aria-label={`${element.editorLocked ? "Buka kunci" : "Kunci"} ${element.name}`}
+                className="rounded p-1 text-neutral-500 hover:text-[#0369a1]"
+                onClick={() =>
+                  patchById(element.id, { editorLocked: !element.editorLocked })
+                }
+              >
+                {element.editorLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <LockOpen className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                title={element.editorHidden ? "Tampilkan di editor" : "Sembunyikan di editor"}
+                aria-label={`${element.editorHidden ? "Tampilkan" : "Sembunyikan"} ${element.name}`}
+                className="rounded p-1 text-neutral-500 hover:text-[#0369a1]"
+                onClick={() =>
+                  patchById(element.id, { editorHidden: !element.editorHidden })
+                }
+              >
+                {element.editorHidden ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </span>
+          </div>
+          {expanded && element.children.length > 0 && (
+            <div>{renderLayerRows(element.children, depth + 1)}</div>
+          )}
+        </div>
+      );
+    });
+
+  const layersPanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b-2 border-[#171717]/10 px-3 py-2.5">
+        <h2 className="flex items-center gap-2 text-sm font-black text-[#0369a1]">
+          <Layers className="h-4 w-4" /> Layers
+        </h2>
+        <p className="mt-0.5 font-mono text-[10px] text-neutral-500">
+          {project.root.name} · {elementCount} elemen
+        </p>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {children.length === 0 ? (
+          <p className="px-2 py-4 text-xs leading-relaxed text-neutral-500">
+            Masih kosong bree. Tambah Frame/TextLabel dari sidebar, nanti
+            pohon parent-child-nya muncul di sini.
+          </p>
+        ) : (
+          renderLayerRows(children, 0)
+        )}
+      </div>
+      <p className="border-t-2 border-[#171717]/10 px-3 py-2 text-[10px] leading-relaxed text-neutral-500">
+        Shift-klik buat pilih banyak. Panah indent buat masukin elemen jadi
+        anak elemen di atasnya.
+      </p>
+    </div>
+  );
+
+  // --- properties ------------------------------------------------------------
+  const flattenOptions = (
+    elements: GuiElement[],
+    depth: number,
+  ): { id: string; label: string }[] =>
+    elements.flatMap((element) => [
+      { id: element.id, label: `${"— ".repeat(depth)}${element.name} (${element.className})` },
+      ...flattenOptions(element.children, depth + 1),
+    ]);
+
+  const propertiesPanel = (
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      onFocus={beginTransient}
+      onBlur={endTransient}
+    >
+      <div className="border-b-2 border-[#171717]/10 px-3 py-2.5">
+        <h2 className="flex items-center gap-2 text-sm font-black text-[#0369a1]">
+          <SlidersHorizontal className="h-4 w-4" /> Properties
+        </h2>
+        <p className="mt-0.5 truncate font-mono text-[10px] text-neutral-500">
+          {primary
+            ? `${primary.className} · ${primary.name}`
+            : "ScreenGui root — klik elemen buat edit"}
+        </p>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        {!primary ? (
+          <div className="space-y-4">
+            <Section title="ScreenGui">
+              <TextField
+                label="Name"
+                value={project.root.name}
+                onChange={(value) =>
+                  setProject({ ...project, root: { ...project.root, name: value } })
+                }
+              />
+              <NumberField
+                label="DisplayOrder"
+                value={project.root.displayOrder}
+                step={1}
+                onChange={(value) =>
+                  setProject({
+                    ...project,
+                    root: { ...project.root, displayOrder: Math.round(value) },
+                  })
+                }
+              />
+              <ToggleField
+                label="IgnoreGuiInset"
+                hint="GUI tembus area topbar Roblox"
+                checked={project.root.ignoreGuiInset}
+                onChange={(checked) =>
+                  commit({
+                    ...project,
+                    root: { ...project.root, ignoreGuiInset: checked },
+                  })
+                }
+              />
+              <ToggleField
+                label="ResetOnSpawn"
+                hint="GUI dibuat ulang tiap respawn"
+                checked={project.root.resetOnSpawn}
+                onChange={(checked) =>
+                  commit({
+                    ...project,
+                    root: { ...project.root, resetOnSpawn: checked },
+                  })
+                }
+              />
+              <ToggleField
+                label="Bungkus Model saat export"
+                hint="Export .rbxmx menyusul di PR berikutnya; struktur parent-child tetap sama"
+                checked={project.wrapInModel}
+                onChange={(checked) => commit({ ...project, wrapInModel: checked })}
+              />
+            </Section>
+            <p className="rounded-xl border-2 border-dashed border-[#0284c7]/50 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-700">
+              Klik elemen di canvas atau layers buat edit Position/Size
+              UDim2, AnchorPoint, warna, teks, dan modifier-nya. Geser
+              langsung di canvas juga bisa — scale-nya dipertahankan, yang
+              berubah offset-nya.
+            </p>
+          </div>
+        ) : (
+          <ElementProperties
+            key={primary.id}
+            element={primary}
+            parentId={findElement(children, primary.id)?.parentId ?? null}
+            parentOptions={flattenOptions(children, 0).filter(
+              (option) =>
+                option.id !== primary.id &&
+                !isDescendantOf(children, primary.id, option.id),
+            )}
+            onPatch={patchPrimary}
+            onReparent={(newParentId) => {
+              const next = reparentElement(children, primary.id, newParentId);
+              if (next) {
+                commitChildren(next);
+                if (newParentId) {
+                  setExpandedIds((ids) =>
+                    ids.includes(newParentId) ? ids : [...ids, newParentId],
+                  );
+                }
+              } else {
+                setNotice("Parent tujuan tidak valid (siklus) — elemen tidak dipindah.");
+              }
+            }}
+            onDuplicate={duplicateSelected}
+            onDelete={deleteSelected}
+            onNotice={setNotice}
+          />
+        )}
+      </div>
+    </div>
+  );
+
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+
+  return (
+    <div className="min-h-screen bg-[#faf6ee] text-neutral-900 selection:bg-[#38bdf8] selection:text-neutral-950">
+      <main className="mx-auto max-w-[1600px] px-3 py-6 sm:px-5 lg:px-8">
+        <Link
+          href="/tools"
+          className="group mb-5 inline-flex items-center gap-2 text-xs font-mono text-neutral-600 transition-colors hover:text-[#0369a1]"
+        >
+          <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
+          Balik ke katalog tools
+        </Link>
+
+        <div className="mb-5 flex flex-wrap items-start gap-4">
+          <div className="rounded-2xl border-2 border-[#171717] bg-[#38bdf8] p-3.5 shadow-[4px_4px_0_#171717]">
+            <Frame className="h-8 w-8 text-[#171717]" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-black tracking-tight text-[#0369a1] sm:text-3xl">
+                GUI Builder
+              </h1>
+              <span className="rounded-md border border-amber-700/40 bg-amber-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                FONDASI — EXPORT .RBXMX MENYUSUL
+              </span>
+              <span className="rounded-md border border-[#0284c7]/30 bg-[#38bdf8]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#0369a1]">
+                100% CLIENT-SIDE
+              </span>
+            </div>
+            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-neutral-600 sm:text-sm">
+              Bangun GUI Roblox langsung di browser: geser elemen, atur
+              UDim2 + AnchorPoint, susun parent-child di layers. Ini tahap
+              fondasi — export .rbxmx ke Studio, preview device, dan auto
+              scale lagi disiapin di PR berikutnya. Project lu autosave di
+              browser ini, tidak naik server.
+            </p>
+          </div>
+          <p className="font-mono text-[11px] text-neutral-500">
+            {autosavedAt ? `Autosave ${autosavedAt}` : "Autosave lokal aktif"}
+          </p>
+        </div>
+
+        {notice && (
+          <p className="mb-4 flex items-start justify-between gap-3 rounded-xl border-2 border-[#0284c7]/40 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-800">
+            <span>{notice}</span>
+            <button
+              type="button"
+              aria-label="Tutup pesan"
+              className="shrink-0 text-neutral-500 hover:text-neutral-900"
+              onClick={() => setNotice(null)}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </p>
+        )}
+
+        <section
+          aria-label="Editor GUI Builder"
+          className="flex overflow-hidden rounded-2xl border-2 border-[#171717] bg-[#fffdf8] shadow-[6px_6px_0_#171717]"
+          style={{ height: "min(80dvh, 880px)", minHeight: 540 }}
+        >
+          {/* Sidebar: semua toolbar/menu edit/tools di sini. Di HP default
+              ciut jadi rel ikon (teks hilang), dibuka jadi ikon + teks. */}
+          <nav
+            aria-label="Toolbar GUI Builder"
+            className={`flex shrink-0 flex-col overflow-y-auto bg-[#171717] px-1.5 py-2 transition-[width] ${sidebarWidthClass}`}
+          >
+            {sidebarButton(
+              "toggle-sidebar",
+              sidebarMode === "closed" ? (
+                <PanelLeftOpen className="h-4.5 w-4.5" />
+              ) : (
+                <PanelLeftClose className="h-4.5 w-4.5" />
+              ),
+              sidebarMode === "closed" ? "Buka sidebar" : "Ciutkan sidebar",
+              toggleSidebar,
+            )}
+            {sidebarSection("Tambah elemen")}
+            {GUI_CLASS_NAMES.map((className) => {
+              const Icon = CLASS_ICONS[className];
+              return sidebarButton(
+                `add-${className}`,
+                <Icon className="h-4.5 w-4.5" />,
+                CLASS_LABELS[className],
+                () => addNewElement(className),
+              );
+            })}
+            {sidebarSection("Edit")}
+            {sidebarButton("undo", <Undo2 className="h-4.5 w-4.5" />, "Undo (Ctrl+Z)", undo, {
+              disabled: !canUndo,
+            })}
+            {sidebarButton("redo", <Redo2 className="h-4.5 w-4.5" />, "Redo (Ctrl+Y)", redo, {
+              disabled: !canRedo,
+            })}
+            {sidebarButton(
+              "duplicate",
+              <Copy className="h-4.5 w-4.5" />,
+              "Duplikat (Ctrl+D)",
+              duplicateSelected,
+              { disabled: selectedIds.length === 0 },
+            )}
+            {sidebarButton(
+              "delete",
+              <Trash className="h-4.5 w-4.5" />,
+              "Hapus (Delete)",
+              deleteSelected,
+              { disabled: selectedIds.length === 0 },
+            )}
+            {sidebarSection("Panel")}
+            {sidebarButton(
+              "layers",
+              <Layers className="h-4.5 w-4.5" />,
+              "Layers",
+              () => setMobilePanel("layers"),
+              { className: "md:hidden" },
+            )}
+            {sidebarButton(
+              "properties",
+              <SlidersHorizontal className="h-4.5 w-4.5" />,
+              "Properties",
+              () => setMobilePanel("properties"),
+              { className: "lg:hidden" },
+            )}
+            {sidebarButton(
+              "snap",
+              <Magnet className="h-4.5 w-4.5" />,
+              snapEnabled ? "Snap: nyala" : "Snap: mati",
+              () => setSnapEnabled((value) => !value),
+              { active: snapEnabled },
+            )}
+            {sidebarSection("Mulai")}
+            {sidebarButton(
+              "template-hud",
+              <LayoutTemplate className="h-4.5 w-4.5" />,
+              "Template HUD",
+              () => loadTemplate("hud"),
+            )}
+            {sidebarButton(
+              "template-blank",
+              <FilePlus className="h-4.5 w-4.5" />,
+              "Canvas kosong",
+              () => loadTemplate("blank"),
+            )}
+            {sidebarButton(
+              "reset",
+              <RotateCcw className="h-4.5 w-4.5" />,
+              "Reset autosave",
+              resetAutosave,
+            )}
+          </nav>
+
+          {/* Layers desktop/tablet */}
+          <aside className="hidden w-60 shrink-0 flex-col border-r-2 border-[#171717]/10 md:flex">
+            {layersPanel}
+          </aside>
+
+          {/* Canvas */}
+          <div className="flex min-w-0 flex-1 flex-col bg-[#faf6ee]">
+            <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#171717]/10 px-3 py-2">
+              <span className="font-mono text-[11px] font-bold text-neutral-600">
+                Canvas {LOGICAL_CANVAS.width}×{LOGICAL_CANVAS.height}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-xs font-bold text-[#0369a1]">
+                {primary
+                  ? `${primary.name} (${primary.className})${selectedIds.length > 1 ? ` +${selectedIds.length - 1} lain` : ""}`
+                  : "Tidak ada elemen dipilih"}
+              </span>
+              <button
+                type="button"
+                aria-label="Zoom keluar"
+                className="rounded-lg border-2 border-[#171717] bg-white p-1.5 hover:bg-[#38bdf8]/20"
+                onClick={() => setZoom((value) => Math.max(0.4, round(value - 0.2, 2)))}
+              >
+                <ZoomOut className="h-4 w-4" />
+              </button>
+              <span className="w-12 text-center font-mono text-[11px] font-bold">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label="Zoom masuk"
+                className="rounded-lg border-2 border-[#171717] bg-white p-1.5 hover:bg-[#38bdf8]/20"
+                onClick={() => setZoom((value) => Math.min(2.5, round(value + 0.2, 2)))}
+              >
+                <ZoomIn className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-2.5 py-1.5 text-[11px] font-extrabold hover:bg-[#38bdf8]/20"
+                onClick={() => setZoom(1)}
+              >
+                <Maximize className="h-3.5 w-3.5" /> Fit
+              </button>
+            </div>
+            <div
+              ref={canvasAreaRef}
+              className="relative min-h-0 flex-1 overflow-auto"
+              style={{
+                backgroundImage:
+                  "radial-gradient(rgba(23,23,23,0.14) 1px, transparent 1px)",
+                backgroundSize: "18px 18px",
+              }}
+            >
+              <div className="grid min-h-full place-items-center p-4">
+                <div
+                  data-gui-canvas
+                  role="application"
+                  aria-label="Canvas GUI 1280 kali 720"
+                  className="relative shrink-0 touch-none overflow-hidden rounded-md border-2 border-[#171717] bg-[#171717] shadow-[4px_4px_0_rgba(23,23,23,0.35)]"
+                  style={{
+                    width: LOGICAL_CANVAS.width * scale,
+                    height: LOGICAL_CANVAS.height * scale,
+                    backgroundImage:
+                      "linear-gradient(rgba(250,246,238,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(250,246,238,0.07) 1px, transparent 1px)",
+                    backgroundSize: `${GRID * 4 * scale}px ${GRID * 4 * scale}px`,
+                  }}
+                  onPointerDown={(event) => {
+                    if (event.target === event.currentTarget) setSelectedIds([]);
+                  }}
+                  onPointerMove={onCanvasPointerMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                >
+                  {children.map(renderElement)}
+                  {guides.x !== null && (
+                    <div
+                      className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#f472b6]"
+                      style={{ left: guides.x * scale, zIndex: 9998 }}
+                    />
+                  )}
+                  {guides.y !== null && (
+                    <div
+                      className="pointer-events-none absolute right-0 left-0 h-px bg-[#f472b6]"
+                      style={{ top: guides.y * scale, zIndex: 9998 }}
+                    />
+                  )}
+                  {selectedIds.map((id) => {
+                    const rect = rects.get(id);
+                    if (!rect) return null;
+                    return (
+                      <div
+                        key={`sel-${id}`}
+                        className="pointer-events-none absolute border-2 border-[#38bdf8]"
+                        style={{
+                          left: rect.x * scale,
+                          top: rect.y * scale,
+                          width: rect.width * scale,
+                          height: rect.height * scale,
+                          zIndex: 9999,
+                        }}
+                      />
+                    );
+                  })}
+                  {primary &&
+                    selectedIds.length === 1 &&
+                    !primary.editorLocked &&
+                    rects.get(primary.id) &&
+                    handles.map((handle) => {
+                      const rect = rects.get(primary.id)!;
+                      const position = handlePosition(handle, rect);
+                      return (
+                        <button
+                          key={handle}
+                          type="button"
+                          aria-label={`Resize ${handle}`}
+                          className={`absolute h-3 w-3 touch-none rounded-[3px] border-2 border-[#171717] bg-white ${handleCursor[handle]}`}
+                          style={{ ...position, zIndex: 10000 }}
+                          onPointerDown={(event) => {
+                            event.stopPropagation();
+                            startDrag(event, "resize", handle, primary.id);
+                          }}
+                        />
+                      );
+                    })}
+                  {children.length === 0 && (
+                    <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm font-bold text-[#faf6ee]/70">
+                      Canvas kosong — tambah elemen pertama lu dari sidebar.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+            <p className="border-t-2 border-[#171717]/10 px-3 py-2 text-[11px] leading-relaxed text-neutral-500">
+              Geser elemen buat pindah, tarik kotak putih buat resize,
+              shift-klik buat pilih banyak. Snap nempel ke grid {GRID}px dan
+              tepi/tengah parent + sibling. Preview device HP + auto scale
+              menyusul — canvas fondasi ini {LOGICAL_CANVAS.width}×
+              {LOGICAL_CANVAS.height}.
+            </p>
+          </div>
+
+          {/* Properties desktop */}
+          <aside className="hidden w-80 shrink-0 flex-col border-l-2 border-[#171717]/10 lg:flex">
+            {propertiesPanel}
+          </aside>
+        </section>
+
+        <section className="mt-6 grid gap-4 md:grid-cols-3">
+          <div className="crest-panel p-4">
+            <h2 className="text-sm font-black text-[#0369a1]">Yang sudah jalan</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
+              Drag/resize/snap, multi-select, undo/redo, layers parent-child,
+              properties UDim2 + AnchorPoint, template HUD, autosave lokal.
+              Di HP semua toolbar masuk sidebar — ciutkan, teksnya hilang,
+              tinggal ikon.
+            </p>
+          </div>
+          <div className="crest-panel p-4">
+            <h2 className="text-sm font-black text-[#0369a1]">Yang belum</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
+              Export .rbxmx ke Studio (bisa dibungkus Model), preview device
+              HP/tablet, auto scale, dan save ke akun. Save akun nunggu audit
+              backend/RLS beres dulu.
+            </p>
+          </div>
+          <div className="crest-panel p-4">
+            <h2 className="text-sm font-black text-[#0369a1]">Tips pemula</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
+              Elemen nempel pojok? Pakai Position scale 1 + AnchorPoint 1,
+              offset negatif buat jarak dari tepi — contohnya tombol LOMPAT
+              di template HUD. Scale dipertahankan pas lu geser elemen.
+            </p>
+          </div>
+        </section>
+      </main>
+
+      {/* Drawer layers/properties di HP */}
+      {mobilePanel && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Tutup panel"
+            className="absolute inset-0 bg-[#171717]/50"
+            onClick={() => setMobilePanel(null)}
+          />
+          <div
+            className={`absolute inset-y-0 flex w-[min(88vw,360px)] flex-col bg-[#fffdf8] shadow-[6px_0_0_rgba(23,23,23,0.35)] ${
+              mobilePanel === "layers" ? "left-0 md:hidden" : "right-0"
+            }`}
+          >
+            <div className="flex items-center justify-between border-b-2 border-[#171717]/10 px-3 py-2">
+              <span className="text-xs font-black tracking-wide text-[#0369a1] uppercase">
+                {mobilePanel === "layers" ? "Layers" : "Properties"}
+              </span>
+              <button
+                type="button"
+                aria-label="Tutup panel"
+                className="rounded-lg border-2 border-[#171717] bg-white p-1.5"
+                onClick={() => setMobilePanel(null)}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {mobilePanel === "layers" ? layersPanel : propertiesPanel}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Komponen field properties
+// ---------------------------------------------------------------------------
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="space-y-2.5">
+      <legend className="mb-1 font-mono text-[10px] font-bold tracking-widest text-[#0369a1] uppercase">
+        {title}
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  onChange,
+  step = 1,
+  min,
+  max,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  step?: number;
+  min?: number;
+  max?: number;
+}) {
+  const [text, setText] = useState(String(round(value)));
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusedRef.current) setText(String(round(value)));
+  }, [value]);
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        step={step}
+        min={min}
+        max={max}
+        value={text}
+        onFocus={() => {
+          focusedRef.current = true;
+        }}
+        onBlur={() => {
+          focusedRef.current = false;
+          setText(String(round(value)));
+        }}
+        onChange={(event) => {
+          setText(event.target.value);
+          const parsed = Number(event.target.value);
+          if (event.target.value.trim() !== "" && Number.isFinite(parsed)) {
+            onChange(parsed);
+          }
+        }}
+        className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 font-mono text-xs font-bold outline-none focus:border-[#0369a1]"
+      />
+    </label>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-[#0369a1]"
+      />
+    </label>
+  );
+}
+
+function ColorField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const safe = /^#[0-9a-f]{6}$/i.test(value) ? value : "#171717";
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+      <span className="flex items-center gap-2">
+        <input
+          type="color"
+          value={safe}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-9 w-12 shrink-0 cursor-pointer rounded-lg border-2 border-[#171717] bg-white p-0.5"
+        />
+        <input
+          type="text"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="min-w-0 flex-1 rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 font-mono text-xs font-bold outline-none focus:border-[#0369a1]"
+        />
+      </span>
+    </label>
+  );
+}
+
+function ToggleField({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border-2 border-[#171717]/15 bg-white px-2.5 py-2">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[#0369a1]"
+      />
+      <span>
+        <span className="block text-xs font-extrabold text-neutral-900">{label}</span>
+        {hint && <span className="block text-[11px] leading-snug text-neutral-500">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-[#0369a1]"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function TransparencyField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-[11px] font-extrabold text-neutral-700">{label}</span>
+        <span className="font-mono text-[11px] font-bold text-[#0369a1]">
+          {round(value, 2)}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={value}
+        aria-label={label}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-full accent-[#0369a1]"
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Properties satu elemen
+// ---------------------------------------------------------------------------
+
+function ElementProperties({
+  element,
+  parentId,
+  parentOptions,
+  onPatch,
+  onReparent,
+  onDuplicate,
+  onDelete,
+  onNotice,
+}: {
+  element: GuiElement;
+  parentId: string | null;
+  parentOptions: { id: string; label: string }[];
+  onPatch: (patch: Partial<GuiElement>, record?: boolean) => void;
+  onReparent: (parentId: string | null) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onNotice: (message: string) => void;
+}) {
+  const isText = element.className === "TextLabel" || element.className === "TextButton";
+  const isImage = element.className === "ImageLabel" || element.className === "ImageButton";
+  const modifiers = element.modifiers;
+
+  const patchUDim2 = (
+    field: "position" | "size" | "canvasSize",
+    axis: "x" | "y",
+    part: "scale" | "offset",
+    value: number,
+  ) => {
+    const current = element[field];
+    onPatch({
+      [field]: { ...current, [axis]: { ...current[axis], [part]: value } },
+    } as Partial<GuiElement>);
+  };
+
+  const udim2Fields = (field: "position" | "size" | "canvasSize", title: string) => (
+    <Section title={title}>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField
+          label="X Scale"
+          step={0.01}
+          value={element[field].x.scale}
+          onChange={(value) => patchUDim2(field, "x", "scale", value)}
+        />
+        <NumberField
+          label="X Offset"
+          value={element[field].x.offset}
+          onChange={(value) => patchUDim2(field, "x", "offset", value)}
+        />
+        <NumberField
+          label="Y Scale"
+          step={0.01}
+          value={element[field].y.scale}
+          onChange={(value) => patchUDim2(field, "y", "scale", value)}
+        />
+        <NumberField
+          label="Y Offset"
+          value={element[field].y.offset}
+          onChange={(value) => patchUDim2(field, "y", "offset", value)}
+        />
+      </div>
+    </Section>
+  );
+
+  return (
+    <div className="space-y-5">
+      <Section title="Elemen">
+        <TextField
+          label="Name"
+          value={element.name}
+          onChange={(value) => onPatch({ name: value })}
+        />
+        <SelectField
+          label="Parent"
+          value={parentId ?? ""}
+          options={[
+            { value: "", label: "ScreenGui (root)" },
+            ...parentOptions.map((option) => ({ value: option.id, label: option.label })),
+          ]}
+          onChange={(value) => onReparent(value === "" ? null : value)}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-2 py-2 text-xs font-extrabold hover:bg-[#38bdf8]/20"
+            onClick={onDuplicate}
+          >
+            <Copy className="h-3.5 w-3.5" /> Duplikat
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border-2 border-rose-700 bg-rose-50 px-2 py-2 text-xs font-extrabold text-rose-800 hover:bg-rose-100"
+            onClick={onDelete}
+          >
+            <Trash className="h-3.5 w-3.5" /> Hapus
+          </button>
+        </div>
+      </Section>
+
+      {udim2Fields("position", "Position (UDim2)")}
+      {udim2Fields("size", "Size (UDim2)")}
+
+      <Section title="AnchorPoint">
+        <div className="flex items-start gap-3">
+          <div className="grid shrink-0 grid-cols-3 gap-1" role="group" aria-label="Preset AnchorPoint">
+            {[0, 0.5, 1].map((y) =>
+              [0, 0.5, 1].map((x) => {
+                const active = element.anchorPoint.x === x && element.anchorPoint.y === y;
+                return (
+                  <button
+                    key={`${x}-${y}`}
+                    type="button"
+                    aria-label={`AnchorPoint ${x}, ${y}`}
+                    className={`h-7 w-7 rounded-md border-2 text-[10px] font-black ${
+                      active
+                        ? "border-[#171717] bg-[#38bdf8] text-[#171717]"
+                        : "border-[#171717]/25 bg-white text-neutral-400 hover:border-[#0369a1]"
+                    }`}
+                    onClick={() => onPatch({ anchorPoint: { x, y } }, true)}
+                  >
+                    ●
+                  </button>
+                );
+              }),
+            )}
+          </div>
+          <div className="grid flex-1 grid-cols-2 gap-2">
+            <NumberField
+              label="Anchor X"
+              step={0.1}
+              value={element.anchorPoint.x}
+              onChange={(value) =>
+                onPatch({ anchorPoint: { ...element.anchorPoint, x: value } })
+              }
+            />
+            <NumberField
+              label="Anchor Y"
+              step={0.1}
+              value={element.anchorPoint.y}
+              onChange={(value) =>
+                onPatch({ anchorPoint: { ...element.anchorPoint, y: value } })
+              }
+            />
+          </div>
+        </div>
+        <p className="text-[11px] leading-relaxed text-neutral-500">
+          Titik tumpu elemen. Anchor 1,1 + Position scale 1 = nempel pojok
+          kanan bawah parent.
+        </p>
+      </Section>
+
+      <Section title="Tampilan">
+        <div className="grid grid-cols-3 gap-2">
+          <NumberField
+            label="Rotation"
+            value={element.rotation}
+            onChange={(value) => onPatch({ rotation: value })}
+          />
+          <NumberField
+            label="ZIndex"
+            step={1}
+            value={element.zIndex}
+            onChange={(value) => onPatch({ zIndex: Math.round(value) })}
+          />
+          <NumberField
+            label="Border px"
+            step={1}
+            min={0}
+            value={element.borderSizePixel}
+            onChange={(value) => onPatch({ borderSizePixel: Math.max(0, Math.round(value)) })}
+          />
+        </div>
+        <ColorField
+          label="BackgroundColor3"
+          value={element.backgroundColor}
+          onChange={(value) => onPatch({ backgroundColor: value })}
+        />
+        <TransparencyField
+          label="BackgroundTransparency"
+          value={element.backgroundTransparency}
+          onChange={(value) => onPatch({ backgroundTransparency: value })}
+        />
+        <ToggleField
+          label="Visible"
+          hint="Mati = disembunyikan di game; di editor tampil sebagai bayangan putus-putus"
+          checked={element.visible}
+          onChange={(checked) => onPatch({ visible: checked }, true)}
+        />
+      </Section>
+
+      {isText && (
+        <Section title="Teks">
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-extrabold text-neutral-700">Text</span>
+            <textarea
+              value={element.text}
+              rows={2}
+              onChange={(event) => onPatch({ text: event.target.value })}
+              className="w-full rounded-lg border-2 border-[#171717] bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-[#0369a1]"
+            />
+          </label>
+          <SelectField
+            label="Font"
+            value={element.font}
+            options={ROBLOX_FONTS.map((font) => ({ value: font, label: font }))}
+            onChange={(value) => onPatch({ font: value }, true)}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField
+              label="TextSize"
+              min={1}
+              value={element.textSize}
+              onChange={(value) => onPatch({ textSize: Math.max(1, value) })}
+            />
+            <ColorField
+              label="TextColor3"
+              value={element.textColor}
+              onChange={(value) => onPatch({ textColor: value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <SelectField
+              label="TextXAlignment"
+              value={element.textXAlignment}
+              options={["Left", "Center", "Right"].map((value) => ({ value, label: value }))}
+              onChange={(value) =>
+                onPatch({ textXAlignment: value as GuiElement["textXAlignment"] }, true)
+              }
+            />
+            <SelectField
+              label="TextYAlignment"
+              value={element.textYAlignment}
+              options={["Top", "Center", "Bottom"].map((value) => ({ value, label: value }))}
+              onChange={(value) =>
+                onPatch({ textYAlignment: value as GuiElement["textYAlignment"] }, true)
+              }
+            />
+          </div>
+          <ToggleField
+            label="TextScaled"
+            hint="Ukuran teks ngikutin kotak elemen"
+            checked={element.textScaled}
+            onChange={(checked) => onPatch({ textScaled: checked }, true)}
+          />
+          <ToggleField
+            label="TextWrapped"
+            checked={element.textWrapped}
+            onChange={(checked) => onPatch({ textWrapped: checked }, true)}
+          />
+          <ToggleField
+            label="RichText"
+            hint="Preview fondasi belum render tag rich text"
+            checked={element.richText}
+            onChange={(checked) => onPatch({ richText: checked }, true)}
+          />
+        </Section>
+      )}
+
+      {isImage && (
+        <Section title="Gambar">
+          <TextField
+            label="Image (rbxassetid://…)"
+            value={element.image}
+            placeholder="Tempel link Creator Store / ID"
+            onChange={(value) => onPatch({ image: value })}
+          />
+          <button
+            type="button"
+            className="w-full rounded-lg border-2 border-[#171717] bg-[#38bdf8]/20 px-2 py-2 text-xs font-extrabold hover:bg-[#38bdf8]/35"
+            onClick={() => {
+              const parsed = parseAssetInput(element.image, 1);
+              if (parsed.items.length > 0) {
+                onPatch({ image: `rbxassetid://${parsed.items[0].id}` }, true);
+                onNotice("Image ID dibersihkan jadi rbxassetid. Ingat: decal ≠ image, konversi di Asset ID Extractor kalau gambarnya blank di Studio.");
+              } else {
+                onNotice("ID tidak ketemu dari teks itu. Tempel link Creator Store atau angka ID-nya langsung.");
+              }
+            }}
+          >
+            Bersihkan jadi rbxassetid
+          </button>
+          <SelectField
+            label="ScaleType"
+            value={element.scaleType}
+            options={["Stretch", "Slice", "Tile", "Fit", "Crop"].map((value) => ({
+              value,
+              label: value,
+            }))}
+            onChange={(value) =>
+              onPatch({ scaleType: value as GuiElement["scaleType"] }, true)
+            }
+          />
+          <ColorField
+            label="ImageColor3"
+            value={element.imageColor}
+            onChange={(value) => onPatch({ imageColor: value })}
+          />
+          <TransparencyField
+            label="ImageTransparency"
+            value={element.imageTransparency}
+            onChange={(value) => onPatch({ imageTransparency: value })}
+          />
+          <p className="text-[11px] leading-relaxed text-neutral-500">
+            Preview gambar asli belum dimuat di fondasi — kotak checker itu
+            penanda posisi/ukurannya.
+          </p>
+        </Section>
+      )}
+
+      {element.className === "ScrollingFrame" && (
+        <>
+          {udim2Fields("canvasSize", "CanvasSize (UDim2)")}
+          <Section title="Scrolling">
+            <NumberField
+              label="ScrollBarThickness"
+              min={0}
+              value={element.scrollBarThickness}
+              onChange={(value) => onPatch({ scrollBarThickness: Math.max(0, value) })}
+            />
+          </Section>
+        </>
+      )}
+
+      <Section title="Modifier">
+        <ToggleField
+          label="UICorner"
+          checked={modifiers.cornerRadius !== null}
+          onChange={(checked) =>
+            onPatch(
+              {
+                modifiers: {
+                  ...modifiers,
+                  cornerRadius: checked ? { scale: 0, offset: 10 } : null,
+                },
+              },
+              true,
+            )
+          }
+        />
+        {modifiers.cornerRadius && (
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField
+              label="Corner Scale"
+              step={0.05}
+              value={modifiers.cornerRadius.scale}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: {
+                    ...modifiers,
+                    cornerRadius: { ...modifiers.cornerRadius!, scale: value },
+                  },
+                })
+              }
+            />
+            <NumberField
+              label="Corner Offset"
+              value={modifiers.cornerRadius.offset}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: {
+                    ...modifiers,
+                    cornerRadius: { ...modifiers.cornerRadius!, offset: value },
+                  },
+                })
+              }
+            />
+          </div>
+        )}
+        <ToggleField
+          label="UIStroke"
+          checked={modifiers.stroke !== null}
+          onChange={(checked) =>
+            onPatch(
+              {
+                modifiers: {
+                  ...modifiers,
+                  stroke: checked
+                    ? { color: "#171717", thickness: 2, transparency: 0 }
+                    : null,
+                },
+              },
+              true,
+            )
+          }
+        />
+        {modifiers.stroke && (
+          <>
+            <ColorField
+              label="Stroke Color"
+              value={modifiers.stroke.color}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: {
+                    ...modifiers,
+                    stroke: { ...modifiers.stroke!, color: value },
+                  },
+                })
+              }
+            />
+            <NumberField
+              label="Stroke Thickness"
+              min={0}
+              step={0.5}
+              value={modifiers.stroke.thickness}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: {
+                    ...modifiers,
+                    stroke: { ...modifiers.stroke!, thickness: Math.max(0, value) },
+                  },
+                })
+              }
+            />
+            <TransparencyField
+              label="Stroke Transparency"
+              value={modifiers.stroke.transparency}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: {
+                    ...modifiers,
+                    stroke: { ...modifiers.stroke!, transparency: value },
+                  },
+                })
+              }
+            />
+          </>
+        )}
+        <ToggleField
+          label="UIPadding"
+          checked={modifiers.padding !== null}
+          onChange={(checked) =>
+            onPatch(
+              {
+                modifiers: {
+                  ...modifiers,
+                  padding: checked
+                    ? { top: 8, bottom: 8, left: 8, right: 8 }
+                    : null,
+                },
+              },
+              true,
+            )
+          }
+        />
+        {modifiers.padding && (
+          <div className="grid grid-cols-2 gap-2">
+            {(["top", "bottom", "left", "right"] as const).map((side) => (
+              <NumberField
+                key={side}
+                label={`Padding ${side}`}
+                value={modifiers.padding![side]}
+                onChange={(value) =>
+                  onPatch({
+                    modifiers: {
+                      ...modifiers,
+                      padding: { ...modifiers.padding!, [side]: value },
+                    },
+                  })
+                }
+              />
+            ))}
+          </div>
+        )}
+      </Section>
+    </div>
+  );
+}
