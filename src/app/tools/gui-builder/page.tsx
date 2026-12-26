@@ -1,9 +1,9 @@
 "use client";
 
-// GUI Builder — fondasi editor (PR 1 dari brief).
+// GUI Builder — fondasi editor (PR 1) + preview device & Auto Scale (PR 2).
 // Canvas, layers, dan properties semua membaca/menulis pohon elemen yang
-// sama di src/lib/guiBuilder.ts. Export .rbxmx, preview device, dan
-// auto-scale menyusul di PR berikutnya; UI jujur soal itu (badge FONDASI).
+// sama di src/lib/guiBuilder.ts. Export .rbxmx menyusul di PR berikutnya;
+// UI jujur soal itu (badge di header).
 //
 // Sidebar: semua toolbar/menu edit/tools tinggal di sidebar kiri. Di HP
 // default-nya ciut jadi rel ikon saja (teks hilang), bisa dibuka jadi
@@ -39,6 +39,7 @@ import {
   LockOpen,
   Magnet,
   Maximize,
+  MonitorSmartphone,
   Minus,
   MousePointerClick,
   PanelLeftClose,
@@ -47,8 +48,10 @@ import {
   PanelLeftOpen,
   Redo2,
   RotateCcw,
+  Scaling,
   SlidersHorizontal,
   Trash,
+  TriangleAlert,
   Type,
   Undo2,
   X,
@@ -56,27 +59,34 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  DEVICE_PRESETS,
   GUI_CLASS_NAMES,
-  LOGICAL_CANVAS,
   ROBLOX_FONTS,
   absoluteRects,
+  analyzeDeviceIssues,
   addElement,
   countDuplicateNames,
   countElements,
   createBlankProject,
   createElement,
   createHudTemplate,
+  customDevice,
   duplicateElements,
+  effectiveRootRect,
   findElement,
   isDescendantOf,
+  planAutoScale,
   rectToUDim2,
   removeElements,
   reorderElement,
   reparentElement,
+  safeAreaRect,
   sanitizeProject,
   snapRect,
   uniqueElementName,
   updateElement,
+  type AutoScaleScope,
+  type DevicePreset,
   type GuiClassName,
   type GuiElement,
   type GuiProject,
@@ -85,7 +95,7 @@ import {
 import { parseAssetInput } from "@/lib/assetIdParser";
 
 const AUTOSAVE_KEY = "cresttools-gui-builder-autosave-v1";
-const ROOT_RECT: Rect = { x: 0, y: 0, width: LOGICAL_CANVAS.width, height: LOGICAL_CANVAS.height };
+const DEVICE_KEY = "cresttools-gui-builder-device-v1";
 const GRID = 8;
 
 const CLASS_ICONS: Record<GuiClassName, React.ComponentType<{ className?: string }>> = {
@@ -122,7 +132,8 @@ const round = (value: number, digits = 4) => {
 };
 
 type SidebarMode = "auto" | "open" | "closed";
-type MobilePanel = "layers" | "properties" | null;
+type MobilePanel = "layers" | "properties" | "device" | "autoscale" | null;
+type RightPanel = "properties" | "device" | "autoscale";
 
 interface DragState {
   kind: "move" | "resize";
@@ -142,6 +153,18 @@ export default function GuiBuilderPage() {
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("auto");
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
+  const [rightPanel, setRightPanel] = useState<RightPanel>("properties");
+  const [deviceId, setDeviceId] = useState<string>("reference");
+  const [customSize, setCustomSize] = useState({ width: 390, height: 844 });
+  const [showOverlay, setShowOverlay] = useState(true);
+  const [autoScaleScope, setAutoScaleScope] = useState<AutoScaleScope>("all");
+  const [autoScaleReferenceId, setAutoScaleReferenceId] = useState<string>("reference");
+  const [autoScaleOptions, setAutoScaleOptions] = useState({
+    convertToScale: true,
+    aspectRatio: true,
+    text: true,
+    uiScale: true,
+  });
   const [zoom, setZoom] = useState(1);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({
@@ -165,14 +188,47 @@ export default function GuiBuilderPage() {
   const canvasAreaRef = useRef<HTMLDivElement | null>(null);
 
   const children = project.root.children;
-  const rects = useMemo(() => absoluteRects(children, ROOT_RECT), [children]);
+  const device: DevicePreset =
+    deviceId === "custom"
+      ? customDevice(customSize.width, customSize.height)
+      : DEVICE_PRESETS.find((preset) => preset.id === deviceId) ?? DEVICE_PRESETS[0];
+  const rootRect = useMemo(
+    () => effectiveRootRect(device, project.root.ignoreGuiInset),
+    [device, project.root.ignoreGuiInset],
+  );
+  const rects = useMemo(() => absoluteRects(children, rootRect), [children, rootRect]);
+  const deviceIssues = useMemo(
+    () => analyzeDeviceIssues(children, device, project.root.ignoreGuiInset),
+    [children, device, project.root.ignoreGuiInset],
+  );
+  const clippedCount = useMemo(
+    () => [...deviceIssues.values()].filter((issue) => issue.clipped).length,
+    [deviceIssues],
+  );
+  const autoScaleReference: DevicePreset =
+    autoScaleReferenceId === "current"
+      ? device
+      : DEVICE_PRESETS.find((preset) => preset.id === autoScaleReferenceId) ??
+        DEVICE_PRESETS[0];
+  // Rencana Auto Scale dihitung terus tapi TIDAK diterapkan sampai user
+  // klik Terapkan — panelnya menampilkan daftar perubahannya dulu.
+  const autoScalePlan = useMemo(
+    () =>
+      planAutoScale(project, {
+        scope: autoScaleScope,
+        selectedIds,
+        reference: autoScaleReference,
+        ...autoScaleOptions,
+      }),
+    [autoScaleOptions, autoScaleReference, autoScaleScope, project, selectedIds],
+  );
   const primaryId = selectedIds[selectedIds.length - 1] ?? null;
   const primary = primaryId ? findElement(children, primaryId)?.element ?? null : null;
   const elementCount = useMemo(() => countElements(children), [children]);
 
   const fitScale = Math.min(
-    Math.max(canvasArea.width - 32, 160) / LOGICAL_CANVAS.width,
-    Math.max(canvasArea.height - 32, 120) / LOGICAL_CANVAS.height,
+    Math.max(canvasArea.width - 32, 160) / device.width,
+    Math.max(canvasArea.height - 32, 120) / device.height,
   );
   const scale = fitScale * zoom;
 
@@ -265,6 +321,39 @@ export default function GuiBuilderPage() {
       setAutosaveLoaded(true);
     });
   }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const raw = localStorage.getItem(DEVICE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw) as {
+          deviceId?: string;
+          customSize?: { width?: number; height?: number };
+          showOverlay?: boolean;
+        };
+        if (saved.deviceId) setDeviceId(saved.deviceId);
+        if (saved.customSize) {
+          setCustomSize({
+            width: saved.customSize.width ?? 390,
+            height: saved.customSize.height ?? 844,
+          });
+        }
+        if (typeof saved.showOverlay === "boolean") setShowOverlay(saved.showOverlay);
+      } catch {
+        /* pilihan device rusak: pakai referensi */
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!autosaveLoaded) return;
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify({ deviceId, customSize, showOverlay }));
+    } catch {
+      /* storage diblokir: preview tetap jalan */
+    }
+  }, [autosaveLoaded, customSize, deviceId, showOverlay]);
 
   useEffect(() => {
     if (!autosaveLoaded) return;
@@ -499,11 +588,11 @@ export default function GuiBuilderPage() {
       const items = movable.map((id) => {
         const found = findElement(children, id)!;
         const parentRect = found.parentId
-          ? rects.get(found.parentId) ?? ROOT_RECT
-          : ROOT_RECT;
+          ? rects.get(found.parentId) ?? rootRect
+          : rootRect;
         return {
           id,
-          rect: rects.get(id) ?? ROOT_RECT,
+          rect: rects.get(id) ?? rootRect,
           parentRect,
           element: found.element,
         };
@@ -521,7 +610,7 @@ export default function GuiBuilderPage() {
       });
       (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
     },
-    [children, project, rects, selectedIds, toLogical, topLevelSelected],
+    [children, project, rects, rootRect, selectedIds, toLogical, topLevelSelected],
   );
 
   const snapTargetsFor = useCallback(
@@ -1043,6 +1132,14 @@ export default function GuiBuilderPage() {
                 <span className="shrink-0 font-mono text-[9px] text-neutral-400">
                   {element.className}
                 </span>
+                {deviceIssues.has(element.id) && (
+                  <span
+                    title={deviceIssues.get(element.id)?.reasons.join(" · ")}
+                    className="shrink-0 text-rose-600"
+                  >
+                    <TriangleAlert className="h-4 w-4" />
+                  </span>
+                )}
               </button>
             )}
             <button
@@ -1276,6 +1373,290 @@ export default function GuiBuilderPage() {
     </div>
   );
 
+
+  // --- panel device + auto scale -------------------------------------------
+  const openPanel = (panel: RightPanel) => {
+    setRightPanel(panel);
+    if (window.innerWidth < 1024) setMobilePanel(panel);
+  };
+
+  const devicePanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b-2 border-[#171717]/10 px-3 py-2.5">
+        <h2 className="flex items-center gap-2 text-sm font-black text-[#0369a1]">
+          <MonitorSmartphone className="h-4 w-4" /> Preview Device
+        </h2>
+        <p className="mt-0.5 text-xs leading-snug text-neutral-500">
+          Ganti device cuma preview — project lu tidak berubah. Angka
+          topbar/safe area perkiraan, di Roblox asli inset itu dinamis.
+        </p>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Preset device">
+          {DEVICE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              aria-pressed={deviceId === preset.id}
+              onClick={() => setDeviceId(preset.id)}
+              className={`flex min-h-11 flex-col items-start justify-center rounded-xl border-2 px-3 py-2 text-left ${
+                deviceId === preset.id
+                  ? "border-[#171717] bg-[#38bdf8]"
+                  : "border-[#171717]/25 bg-white hover:border-[#0369a1]"
+              }`}
+            >
+              <span className="text-sm font-extrabold lg:text-xs">{preset.label}</span>
+              <span className="font-mono text-[11px] text-neutral-600">
+                {preset.width}×{preset.height}
+              </span>
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={deviceId === "custom"}
+            onClick={() => setDeviceId("custom")}
+            className={`flex min-h-11 flex-col items-start justify-center rounded-xl border-2 px-3 py-2 text-left ${
+              deviceId === "custom"
+                ? "border-[#171717] bg-[#38bdf8]"
+                : "border-[#171717]/25 bg-white hover:border-[#0369a1]"
+            }`}
+          >
+            <span className="text-sm font-extrabold lg:text-xs">Custom</span>
+            <span className="font-mono text-[11px] text-neutral-600">
+              {customSize.width}×{customSize.height}
+            </span>
+          </button>
+        </div>
+        {deviceId === "custom" && (
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField
+              label="Lebar (px)"
+              min={200}
+              max={3840}
+              step={10}
+              value={customSize.width}
+              onChange={(value) =>
+                setCustomSize((current) => ({ ...current, width: Math.round(value) }))
+              }
+            />
+            <NumberField
+              label="Tinggi (px)"
+              min={200}
+              max={3840}
+              step={10}
+              value={customSize.height}
+              onChange={(value) =>
+                setCustomSize((current) => ({ ...current, height: Math.round(value) }))
+              }
+            />
+          </div>
+        )}
+        <ToggleField
+          label="Overlay topbar + safe area"
+          hint="Strip topbar Roblox ±58px (perkiraan) dan garis safe area di canvas"
+          checked={showOverlay}
+          onChange={setShowOverlay}
+        />
+        <ToggleField
+          label="IgnoreGuiInset"
+          hint="Nyala: GUI full screen, topbar menutupi atasnya. Mati: GUI mulai di bawah topbar"
+          checked={project.root.ignoreGuiInset}
+          onChange={(checked) =>
+            commit({ ...project, root: { ...project.root, ignoreGuiInset: checked } })
+          }
+        />
+        <div className="rounded-xl border-2 border-[#171717]/12 bg-white/60 p-3">
+          <p className="text-sm font-extrabold text-neutral-900 lg:text-xs">
+            {deviceIssues.size === 0
+              ? `Aman di ${device.label} — tidak ada elemen kepotong/ketutup.`
+              : `${deviceIssues.size} elemen bermasalah di ${device.label}${clippedCount > 0 ? ` (${clippedCount} kepotong layar)` : ""}:`}
+          </p>
+          {deviceIssues.size > 0 && (
+            <ul className="mt-2 space-y-1.5">
+              {[...deviceIssues.entries()].map(([id, issue]) => {
+                const found = findElement(children, id);
+                if (!found) return null;
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-left text-sm font-bold text-rose-900 lg:min-h-9 lg:text-xs"
+                      onClick={() => {
+                        setSelectedIds([id]);
+                        openPanel("properties");
+                      }}
+                    >
+                      <TriangleAlert className="h-4 w-4 shrink-0" />
+                      <span className="min-w-0">
+                        {found.element.name}
+                        <span className="block truncate text-xs font-semibold text-rose-700">
+                          {issue.reasons.join(" · ")}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-2 text-xs leading-relaxed text-neutral-500">
+            Elemen kepotong ditandai garis merah putus-putus di canvas dan
+            ikon peringatan di Layers. Ketuk namanya buat langsung edit.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
+  const autoScalePanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b-2 border-[#171717]/10 px-3 py-2.5">
+        <h2 className="flex items-center gap-2 text-sm font-black text-[#0369a1]">
+          <Scaling className="h-4 w-4" /> Auto Scale
+        </h2>
+        <p className="mt-0.5 text-xs leading-snug text-neutral-500">
+          Offset diubah jadi scale biar GUI proporsional di semua device.
+          Lihat dulu daftar perubahannya, baru terapkan — bisa di-undo
+          sekali langkah.
+        </p>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        <div>
+          <p className={LABEL_CLASS}>Cakupan</p>
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Cakupan Auto Scale">
+            {(
+              [
+                ["selected", "Terpilih"],
+                ["subtree", "+ Anaknya"],
+                ["all", "Semua"],
+              ] as [AutoScaleScope, string][]
+            ).map(([scope, label]) => (
+              <button
+                key={scope}
+                type="button"
+                aria-pressed={autoScaleScope === scope}
+                onClick={() => setAutoScaleScope(scope)}
+                className={`flex min-h-11 items-center justify-center rounded-xl border-2 px-2 text-sm font-extrabold lg:min-h-10 lg:text-xs ${
+                  autoScaleScope === scope
+                    ? "border-[#171717] bg-[#38bdf8]"
+                    : "border-[#171717]/25 bg-white hover:border-[#0369a1]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {autoScaleScope !== "all" && selectedIds.length === 0 && (
+            <p className="mt-1.5 text-xs font-semibold text-amber-800">
+              Belum ada elemen dipilih — klik elemen di canvas/layers dulu,
+              atau pilih cakupan Semua.
+            </p>
+          )}
+        </div>
+        <SelectField
+          label="Device referensi desain"
+          value={autoScaleReferenceId}
+          options={[
+            { value: "reference", label: "Referensi editor 1280×720" },
+            { value: "current", label: `Device preview sekarang (${device.label} ${device.width}×${device.height})` },
+            ...DEVICE_PRESETS.filter((preset) => preset.id !== "reference").map(
+              (preset) => ({
+                value: preset.id,
+                label: `${preset.label} ${preset.width}×${preset.height}`,
+              }),
+            ),
+          ]}
+          onChange={setAutoScaleReferenceId}
+        />
+        <p className="-mt-1 text-xs leading-relaxed text-neutral-500">
+          Posisi/ukuran di device referensi dipertahankan persis; di device
+          lain elemen ikut proporsional dan tetap nempel pojoknya.
+        </p>
+        <ToggleField
+          label="Position/Size offset → scale"
+          hint="Inti Auto Scale: pixel tetap jadi persen parent"
+          checked={autoScaleOptions.convertToScale}
+          onChange={(checked) =>
+            setAutoScaleOptions((current) => ({ ...current, convertToScale: checked }))
+          }
+        />
+        <ToggleField
+          label="UIAspectRatioConstraint"
+          hint="Bentuk elemen (lebar:tinggi) dipertahankan"
+          checked={autoScaleOptions.aspectRatio}
+          onChange={(checked) =>
+            setAutoScaleOptions((current) => ({ ...current, aspectRatio: checked }))
+          }
+        />
+        <ToggleField
+          label="TextScaled + batas ukuran teks"
+          hint="Teks ngikutin kotak, dibatasi UITextSizeConstraint"
+          checked={autoScaleOptions.text}
+          onChange={(checked) =>
+            setAutoScaleOptions((current) => ({ ...current, text: checked }))
+          }
+        />
+        <ToggleField
+          label="UIScale elemen root-level"
+          hint="Ditambah nilai 1 (tampilan tidak berubah), siap diatur responsif"
+          checked={autoScaleOptions.uiScale}
+          onChange={(checked) =>
+            setAutoScaleOptions((current) => ({ ...current, uiScale: checked }))
+          }
+        />
+        <div className="rounded-xl border-2 border-[#171717]/12 bg-white/60 p-3">
+          <p className="text-sm font-extrabold text-neutral-900 lg:text-xs">
+            {autoScalePlan.changes.length === 0
+              ? "Tidak ada perubahan — elemen di cakupan ini sudah scale/modifier-nya lengkap."
+              : `Preview: ${autoScalePlan.changes.length} elemen bakal berubah`}
+          </p>
+          {autoScalePlan.changes.length > 0 && (
+            <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto pr-1">
+              {autoScalePlan.changes.map((change) => (
+                <li key={change.id} className="text-xs leading-relaxed">
+                  <strong>
+                    {change.name}{" "}
+                    <span className="font-mono text-[10px] text-neutral-500">
+                      {change.className}
+                    </span>
+                  </strong>
+                  <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-neutral-600">
+                    {change.descriptions.map((description) => (
+                      <li key={description}>{description}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2 pb-1">
+          <button
+            type="button"
+            disabled={autoScalePlan.changes.length === 0}
+            className="flex min-h-11 items-center justify-center rounded-xl border-2 border-[#171717] bg-[#38bdf8] px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+            onClick={() => {
+              commit(autoScalePlan.project);
+              setNotice(
+                `Auto Scale diterapkan ke ${autoScalePlan.changes.length} elemen. Cek di preview HP portrait — Ctrl+Z kalau mau balik.`,
+              );
+              setDeviceId("phone-portrait");
+            }}
+          >
+            Terapkan
+          </button>
+          <button
+            type="button"
+            className="flex min-h-11 items-center justify-center rounded-xl border-2 border-[#171717] bg-white px-3 text-sm font-extrabold"
+            onClick={() => openPanel("properties")}
+          >
+            Batal
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
 
@@ -1300,7 +1681,7 @@ export default function GuiBuilderPage() {
                 GUI Builder
               </h1>
               <span className="rounded-md border border-amber-700/40 bg-amber-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
-                FONDASI — EXPORT .RBXMX MENYUSUL
+                PREVIEW DEVICE + AUTO SCALE — EXPORT .RBXMX MENYUSUL
               </span>
               <span className="rounded-md border border-[#0284c7]/30 bg-[#38bdf8]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#0369a1]">
                 100% CLIENT-SIDE
@@ -1308,10 +1689,11 @@ export default function GuiBuilderPage() {
             </div>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-neutral-600 sm:text-sm">
               Bangun GUI Roblox langsung di browser: geser elemen, atur
-              UDim2 + AnchorPoint, susun parent-child di layers. Ini tahap
-              fondasi — export .rbxmx ke Studio, preview device, dan auto
-              scale lagi disiapin di PR berikutnya. Project lu autosave di
-              browser ini, tidak naik server.
+              UDim2 + AnchorPoint, susun parent-child di layers, cek
+              preview HP/tablet/desktop, lalu Auto Scale biar proporsional
+              di semua device. Export .rbxmx ke Studio menyusul di PR
+              berikutnya. Project lu autosave di browser ini, tidak naik
+              server.
             </p>
           </div>
           <p className="font-mono text-[11px] text-neutral-500">
@@ -1397,8 +1779,23 @@ export default function GuiBuilderPage() {
               "properties",
               <SlidersHorizontal className="h-4.5 w-4.5" />,
               "Properties",
-              () => setMobilePanel("properties"),
-              { className: "lg:hidden" },
+              () => openPanel("properties"),
+              { active: rightPanel === "properties" },
+            )}
+            {sidebarSection("Device & Scale")}
+            {sidebarButton(
+              "device",
+              <MonitorSmartphone className="h-4.5 w-4.5" />,
+              `Device: ${device.label}`,
+              () => openPanel("device"),
+              { active: rightPanel === "device" },
+            )}
+            {sidebarButton(
+              "autoscale",
+              <Scaling className="h-4.5 w-4.5" />,
+              "Auto Scale",
+              () => openPanel("autoscale"),
+              { active: rightPanel === "autoscale" },
             )}
             {sidebarButton(
               "snap",
@@ -1436,9 +1833,26 @@ export default function GuiBuilderPage() {
           {/* Canvas */}
           <div className="flex min-w-0 flex-1 flex-col bg-[#faf6ee]">
             <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#171717]/10 px-3 py-2">
-              <span className="font-mono text-[11px] font-bold text-neutral-600">
-                Canvas {LOGICAL_CANVAS.width}×{LOGICAL_CANVAS.height}
-              </span>
+              <button
+                type="button"
+                onClick={() => openPanel("device")}
+                className="flex min-h-11 items-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-2.5 font-mono text-[11px] font-bold hover:bg-[#38bdf8]/20 lg:min-h-9"
+              >
+                <MonitorSmartphone className="h-4 w-4" />
+                {device.label} {device.width}×{device.height}
+              </button>
+              {deviceIssues.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openPanel("device")}
+                  className="flex min-h-11 items-center gap-1.5 rounded-lg border-2 border-rose-700 bg-rose-50 px-2.5 text-[11px] font-extrabold text-rose-800 lg:min-h-9"
+                >
+                  <TriangleAlert className="h-4 w-4" />
+                  {clippedCount > 0
+                    ? `${clippedCount} kepotong di ${device.label}`
+                    : `${deviceIssues.size} ketutup topbar/safe area`}
+                </button>
+              )}
               <span className="min-w-0 flex-1 truncate text-xs font-bold text-[#0369a1]">
                 {primary
                   ? `${primary.name} (${primary.className})${selectedIds.length > 1 ? ` +${selectedIds.length - 1} lain` : ""}`
@@ -1484,11 +1898,11 @@ export default function GuiBuilderPage() {
                 <div
                   data-gui-canvas
                   role="application"
-                  aria-label="Canvas GUI 1280 kali 720"
+                  aria-label={`Canvas GUI ${device.label} ${device.width} kali ${device.height}`}
                   className="relative shrink-0 touch-none overflow-hidden rounded-md border-2 border-[#171717] bg-[#171717] shadow-[4px_4px_0_rgba(23,23,23,0.35)]"
                   style={{
-                    width: LOGICAL_CANVAS.width * scale,
-                    height: LOGICAL_CANVAS.height * scale,
+                    width: device.width * scale,
+                    height: device.height * scale,
                     backgroundImage:
                       "linear-gradient(rgba(250,246,238,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(250,246,238,0.07) 1px, transparent 1px)",
                     backgroundSize: `${GRID * 4 * scale}px ${GRID * 4 * scale}px`,
@@ -1501,6 +1915,60 @@ export default function GuiBuilderPage() {
                   onPointerCancel={endDrag}
                 >
                   {children.map(renderElement)}
+                  {showOverlay && (
+                    <>
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute inset-x-0 top-0 border-b-2 border-dashed border-amber-400 bg-amber-400/25"
+                        style={{ height: device.topbarInset * scale, zIndex: 9000 }}
+                      >
+                        <span className="absolute top-1 left-2 rounded bg-[#171717]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                          Topbar Roblox ±{device.topbarInset}px (perkiraan)
+                          {project.root.ignoreGuiInset
+                            ? " — GUI tembus, area ini ketutup"
+                            : " — GUI mulai di bawah sini"}
+                        </span>
+                      </div>
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute border-2 border-dashed border-[#38bdf8]/70"
+                        style={{
+                          left: safeAreaRect(device).x * scale,
+                          top: safeAreaRect(device).y * scale,
+                          width: safeAreaRect(device).width * scale,
+                          height: safeAreaRect(device).height * scale,
+                          zIndex: 9001,
+                        }}
+                      >
+                        <span className="absolute right-1 bottom-1 rounded bg-[#171717]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7dd3fc]">
+                          Safe area (perkiraan)
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  {[...deviceIssues.entries()].map(([id, issue]) => {
+                    const rect = rects.get(id);
+                    if (!rect) return null;
+                    return (
+                      <div
+                        key={`issue-${id}`}
+                        aria-hidden
+                        title={issue.reasons.join(" · ")}
+                        className="pointer-events-none absolute border-2 border-dashed border-rose-500"
+                        style={{
+                          left: rect.x * scale - 2,
+                          top: rect.y * scale - 2,
+                          width: Math.max(4, rect.width * scale + 4),
+                          height: Math.max(4, rect.height * scale + 4),
+                          zIndex: 9002,
+                        }}
+                      >
+                        <span className="absolute -top-2.5 -right-2.5 flex h-5 w-5 items-center justify-center rounded-full border border-white bg-rose-600 text-[11px] font-black text-white">
+                          !
+                        </span>
+                      </div>
+                    );
+                  })}
                   {guides.x !== null && (
                     <div
                       className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#f472b6]"
@@ -1562,20 +2030,25 @@ export default function GuiBuilderPage() {
             <p className="border-t-2 border-[#171717]/10 px-3 py-2 text-[11px] leading-relaxed text-neutral-500">
               Geser elemen buat pindah, tarik kotak putih buat resize,
               shift-klik buat pilih banyak. Snap nempel ke grid {GRID}px dan
-              tepi/tengah parent + sibling. Preview device HP + auto scale
-              menyusul — canvas fondasi ini {LOGICAL_CANVAS.width}×
-              {LOGICAL_CANVAS.height}.
+              tepi/tengah parent + sibling. Preview sekarang {device.label}{" "}
+              {device.width}×{device.height} — ganti device dari sidebar,
+              garis merah putus-putus = elemen kepotong/ketutup di device
+              ini.
             </p>
           </div>
 
           {/* Properties desktop */}
           <aside className="hidden w-80 shrink-0 flex-col border-l-2 border-[#171717]/10 lg:flex">
-            {propertiesPanel}
+            {rightPanel === "device"
+              ? devicePanel
+              : rightPanel === "autoscale"
+                ? autoScalePanel
+                : propertiesPanel}
           </aside>
 
           {/* Quick action elemen terpilih di HP: melayang di bawah canvas,
               target sentuh 44px, tidak menutup canvas berlebihan. */}
-          {primary && mobilePanel !== "properties" && (
+          {primary && mobilePanel === null && (
             <div className="absolute right-3 bottom-3 z-30 flex gap-2 lg:hidden">
               <button
                 type="button"
@@ -1612,7 +2085,7 @@ export default function GuiBuilderPage() {
               <button
                 type="button"
                 className="flex min-h-11 items-center gap-1.5 rounded-xl border-2 border-[#171717] bg-[#38bdf8] px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717]"
-                onClick={() => setMobilePanel("properties")}
+                onClick={() => openPanel("properties")}
               >
                 <SlidersHorizontal className="h-4 w-4" /> Properties
               </button>
@@ -1625,16 +2098,18 @@ export default function GuiBuilderPage() {
             <h2 className="text-sm font-black text-[#0369a1]">Yang sudah jalan</h2>
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
               Drag/resize/snap, multi-select, undo/redo, layers parent-child,
-              properties UDim2 + AnchorPoint, template HUD, autosave lokal.
-              Di HP semua toolbar masuk sidebar — ciutkan, teksnya hilang,
+              properties UDim2 + AnchorPoint, template HUD, autosave lokal,
+              preview device HP/tablet/desktop + overlay topbar/safe area,
+              Auto Scale dengan preview perubahan, peringatan kepotong. Di
+              HP semua toolbar masuk sidebar — ciutkan, teksnya hilang,
               tinggal ikon.
             </p>
           </div>
           <div className="crest-panel p-4">
             <h2 className="text-sm font-black text-[#0369a1]">Yang belum</h2>
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
-              Export .rbxmx ke Studio (bisa dibungkus Model), preview device
-              HP/tablet, auto scale, dan save ke akun. Save akun nunggu audit
+              Export .rbxmx ke Studio (bisa dibungkus Model), katalog
+              CREST-09, dan save ke akun. Save akun nunggu audit
               backend/RLS beres dulu.
             </p>
           </div>
@@ -1643,7 +2118,8 @@ export default function GuiBuilderPage() {
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
               Elemen nempel pojok? Pakai Position scale 1 + AnchorPoint 1,
               offset negatif buat jarak dari tepi — contohnya tombol LOMPAT
-              di template HUD. Scale dipertahankan pas lu geser elemen.
+              di template HUD. Habis desain di referensi, jalanin Auto Scale
+              lalu cek preview HP portrait: yang kepotong ditandai merah.
             </p>
           </div>
         </section>
@@ -1666,14 +2142,20 @@ export default function GuiBuilderPage() {
                 : "absolute inset-x-0 bottom-0 flex max-h-[72dvh] flex-col rounded-t-3xl border-t-2 border-[#171717] bg-[#fffdf8] pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_0_rgba(23,23,23,0.35)]"
             }
           >
-            {mobilePanel === "properties" && (
+            {mobilePanel !== "layers" && (
               <div aria-hidden className="flex justify-center pt-2">
                 <span className="h-1.5 w-12 rounded-full bg-[#171717]/30" />
               </div>
             )}
             <div className="flex items-center justify-between border-b-2 border-[#171717]/10 px-3 py-2">
               <span className="text-sm font-black tracking-wide text-[#0369a1] uppercase">
-                {mobilePanel === "layers" ? "Layers" : "Properties"}
+                {mobilePanel === "layers"
+                  ? "Layers"
+                  : mobilePanel === "device"
+                    ? "Preview Device"
+                    : mobilePanel === "autoscale"
+                      ? "Auto Scale"
+                      : "Properties"}
               </span>
               <button
                 type="button"
@@ -1684,7 +2166,13 @@ export default function GuiBuilderPage() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            {mobilePanel === "layers" ? layersPanel : propertiesPanel}
+            {mobilePanel === "layers"
+              ? layersPanel
+              : mobilePanel === "device"
+                ? devicePanel
+                : mobilePanel === "autoscale"
+                  ? autoScalePanel
+                  : propertiesPanel}
           </div>
         </div>
       )}
@@ -2177,6 +2665,9 @@ function ElementProperties({
     modifiers.cornerRadius ? "UICorner" : null,
     modifiers.stroke ? "UIStroke" : null,
     modifiers.padding ? "UIPadding" : null,
+    modifiers.aspectRatio !== null ? "UIAspectRatioConstraint" : null,
+    modifiers.textSizeConstraint ? "UITextSizeConstraint" : null,
+    modifiers.uiScale !== null ? "UIScale" : null,
   ].filter(Boolean) as string[];
 
   const buttonToggles = isButton && (
@@ -2424,7 +2915,8 @@ function ElementProperties({
             <p className="rounded-xl border-2 border-dashed border-[#0284c7]/50 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-700">
               Modifier aktif:{" "}
               <strong>{modifierSummary.length ? modifierSummary.join(", ") : "belum ada"}</strong>
-              . Atur UICorner/UIStroke/UIPadding di section Modifier di bawah.
+              . Atur modifier di section Modifier di bawah, atau jalanin
+              Auto Scale dari sidebar.
             </p>
           </>
         )}
@@ -2750,6 +3242,148 @@ function ElementProperties({
               />
             ))}
           </div>
+        )}
+        <ToggleField
+          label="UIAspectRatioConstraint"
+          hint="Bentuk lebar:tinggi dipertahankan saat ukuran berubah"
+          checked={modifiers.aspectRatio !== null}
+          onChange={(checked) =>
+            onPatch(
+              {
+                modifiers: {
+                  ...modifiers,
+                  aspectRatio: checked ? 1 : null,
+                },
+              },
+              true,
+            )
+          }
+        />
+        {modifiers.aspectRatio !== null && (
+          <NumberField
+            label="Aspect Ratio (lebar ÷ tinggi)"
+            min={0.01}
+            step={0.05}
+            value={modifiers.aspectRatio}
+            onChange={(value) =>
+              onPatch({
+                modifiers: {
+                  ...modifiers,
+                  aspectRatio: Math.max(0.01, value),
+                },
+              })
+            }
+          />
+        )}
+        {isText && (
+          <>
+            <ToggleField
+              label="UITextSizeConstraint"
+              hint="Batas ukuran teks saat TextScaled di device kecil/besar"
+              checked={modifiers.textSizeConstraint !== null}
+              onChange={(checked) =>
+                onPatch(
+                  {
+                    modifiers: {
+                      ...modifiers,
+                      textSizeConstraint: checked
+                        ? {
+                            min: Math.max(8, Math.round(element.textSize * 0.5)),
+                            max: Math.max(8, Math.round(element.textSize * 1.5)),
+                          }
+                        : null,
+                    },
+                  },
+                  true,
+                )
+              }
+            />
+            {modifiers.textSizeConstraint && (
+              <div className="grid grid-cols-2 gap-2">
+                <NumberField
+                  label="Min TextSize"
+                  min={1}
+                  step={1}
+                  value={modifiers.textSizeConstraint.min}
+                  onChange={(value) =>
+                    onPatch({
+                      modifiers: {
+                        ...modifiers,
+                        textSizeConstraint: {
+                          ...modifiers.textSizeConstraint!,
+                          min: Math.max(1, Math.round(value)),
+                        },
+                      },
+                    })
+                  }
+                />
+                <NumberField
+                  label="Max TextSize"
+                  min={1}
+                  step={1}
+                  value={modifiers.textSizeConstraint.max}
+                  onChange={(value) =>
+                    onPatch({
+                      modifiers: {
+                        ...modifiers,
+                        textSizeConstraint: {
+                          ...modifiers.textSizeConstraint!,
+                          max: Math.max(1, Math.round(value)),
+                        },
+                      },
+                    })
+                  }
+                />
+              </div>
+            )}
+          </>
+        )}
+        <ToggleField
+          label="UIScale"
+          hint="Skala elemen + anaknya. Auto Scale nambah nilai 1 di root-level"
+          checked={modifiers.uiScale !== null}
+          onChange={(checked) =>
+            onPatch(
+              {
+                modifiers: {
+                  ...modifiers,
+                  uiScale: checked ? 1 : null,
+                },
+              },
+              true,
+            )
+          }
+        />
+        {modifiers.uiScale !== null && (
+          <>
+            <NumberField
+              label="UIScale Scale"
+              min={0.01}
+              step={0.05}
+              value={modifiers.uiScale}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: {
+                    ...modifiers,
+                    uiScale: Math.max(0.01, value),
+                  },
+                })
+              }
+            />
+            <SliderField
+              label="Geser UIScale"
+              value={Math.min(2, Math.max(0.25, modifiers.uiScale))}
+              min={0.25}
+              max={2}
+              step={0.05}
+              format={(value) => `${round(value, 2)}×`}
+              onChange={(value) =>
+                onPatch({
+                  modifiers: { ...modifiers, uiScale: round(value, 2) },
+                })
+              }
+            />
+          </>
         )}
       </Section>
     </div>
