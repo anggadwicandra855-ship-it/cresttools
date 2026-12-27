@@ -9,17 +9,17 @@ import {
   Box,
   Image as ImageIcon,
   Music,
-  Bot,
   RefreshCw,
   Film,
   ScanSearch,
   ShieldCheck,
   AudioLines,
+  Frame,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
-export type ToolCategory = "Image" | "Audio" | "Scripting" | "Animation" | "Utility";
+export type ToolCategory = "Image" | "Audio" | "Scripting" | "Animation" | "Utility" | "UI";
 export type ToolStatus = "live" | "soon";
 
 export interface ToolItem {
@@ -122,17 +122,19 @@ export const TOOLS: ToolItem[] = [
     status: "live",
   },
 
-  // ---------- Segera hadir ----------
   {
-    id: "gui-builder-ai",
-    title: "GUI Builder AI & Preview",
-    short: "Generator antarmuka Roblox",
-    description: "Generator antarmuka Roblox otomatis berbasis AI dengan ekspor ke LocalScript.",
-    category: "Utility",
-    icon: Bot,
-    href: "",
-    status: "soon",
+    id: "gui-builder",
+    title: "GUI Builder",
+    short: "Bangun GUI Roblox, export .rbxmx",
+    description:
+      "Bangun GUI Roblox ala Figma di browser: drag/resize/snap, layers parent-child, preview Mobile Landscape/Portrait, Auto Scale, template HUD/menu/shop, lalu export .rbxmx buat di-drag ke StarterGui. 100% client-side.",
+    category: "UI",
+    icon: Frame,
+    href: "/tools/gui-builder",
+    status: "live",
   },
+
+  // ---------- Segera hadir ----------
   {
     id: "sprite-sheet-maker",
     title: "Sprite Sheet Maker",
@@ -194,5 +196,6 @@ export const TOOL_CATEGORIES: ("All" | ToolCategory)[] = [
   "Scripting",
   "Audio",
   "Animation",
+  "UI",
   "Utility",
 ];

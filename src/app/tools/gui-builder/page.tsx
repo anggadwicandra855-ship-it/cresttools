@@ -1,9 +1,9 @@
 "use client";
 
-// GUI Builder — fondasi editor (PR 1) + preview device & Auto Scale (PR 2).
-// Canvas, layers, dan properties semua membaca/menulis pohon elemen yang
-// sama di src/lib/guiBuilder.ts. Export .rbxmx menyusul di PR berikutnya;
-// UI jujur soal itu (badge di header).
+// GUI Builder — fondasi editor (PR 1) + preview device & Auto Scale (PR 2)
+// + export .rbxmx & katalog CREST-09 (PR 3). Canvas, layers, properties,
+// dan export semua membaca/menulis pohon elemen yang sama di
+// src/lib/guiBuilder.ts — yang dilihat user = yang diexport.
 //
 // Sidebar: semua toolbar/menu edit/tools tinggal di sidebar kiri. Di HP
 // default-nya ciut jadi rel ikon saja (teks hilang), bisa dibuka jadi
@@ -26,6 +26,7 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FilePlus,
@@ -39,6 +40,7 @@ import {
   Lock,
   LockOpen,
   Magnet,
+  Package,
   Maximize,
   MonitorSmartphone,
   Minus,
@@ -50,10 +52,12 @@ import {
   Redo2,
   RotateCcw,
   Scaling,
+  Save,
   SlidersHorizontal,
   Trash,
   TriangleAlert,
   Type,
+  Upload,
   Undo2,
   X,
   ZoomIn,
@@ -61,6 +65,7 @@ import {
 } from "lucide-react";
 import {
   DEVICE_PRESETS,
+  GUI_TEMPLATES,
   GUI_CLASS_NAMES,
   ROBLOX_FONTS,
   absoluteRects,
@@ -68,17 +73,19 @@ import {
   addElement,
   countDuplicateNames,
   countElements,
-  createBlankProject,
   createElement,
-  createHudTemplate,
+  createTemplate,
   customDevice,
   defaultAutoScaleReference,
   deviceOrientation,
   devicePresetById,
   duplicateElements,
   effectiveRootRect,
+  exportFileBaseName,
+  exportProjectRbxmx,
   findElement,
   isDescendantOf,
+  parseProjectJson,
   planAutoScale,
   rectToUDim2,
   removeElements,
@@ -86,6 +93,7 @@ import {
   reparentElement,
   safeAreaRect,
   sanitizeProject,
+  serializeProjectJson,
   snapRect,
   swapDeviceOrientation,
   uniqueElementName,
@@ -95,6 +103,7 @@ import {
   type GuiClassName,
   type GuiElement,
   type GuiProject,
+  type GuiTemplateKind,
   type Rect,
 } from "@/lib/guiBuilder";
 import { parseAssetInput } from "@/lib/assetIdParser";
@@ -137,8 +146,8 @@ const round = (value: number, digits = 4) => {
 };
 
 type SidebarMode = "auto" | "open" | "closed";
-type MobilePanel = "layers" | "properties" | "device" | "autoscale" | null;
-type RightPanel = "properties" | "device" | "autoscale";
+type MobilePanel = "layers" | "properties" | "device" | "autoscale" | "export" | null;
+type RightPanel = "properties" | "device" | "autoscale" | "export";
 
 interface DragState {
   kind: "move" | "resize";
@@ -153,7 +162,7 @@ interface DragState {
 }
 
 export default function GuiBuilderPage() {
-  const [project, setProject] = useState<GuiProject>(() => createHudTemplate());
+  const [project, setProject] = useState<GuiProject>(() => createTemplate("hud"));
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("auto");
@@ -446,7 +455,7 @@ export default function GuiBuilderPage() {
   );
 
   const loadTemplate = useCallback(
-    (kind: "hud" | "blank") => {
+    (kind: GuiTemplateKind) => {
       if (
         elementCount > 0 &&
         !window.confirm(
@@ -455,9 +464,65 @@ export default function GuiBuilderPage() {
       ) {
         return;
       }
+      const label = GUI_TEMPLATES.find((template) => template.kind === kind)?.label;
       replaceProject(
-        kind === "hud" ? createHudTemplate() : createBlankProject(),
-        kind === "hud" ? "Template HUD dimuat." : "Canvas kosong siap. Tambah elemen dari sidebar.",
+        createTemplate(kind),
+        kind === "blank"
+          ? "Canvas kosong siap. Tambah elemen dari sidebar."
+          : `${label ?? "Template"} dimuat. Cek preview Mobile Landscape/Portrait, lalu export kalau sudah pas.`,
+      );
+    },
+    [elementCount, replaceProject],
+  );
+
+  // --- export .rbxmx + simpan/buka JSON -----------------------------------
+  const downloadTextFile = useCallback((filename: string, text: string, type: string) => {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
+
+  const downloadRbxmx = useCallback(() => {
+    const filename = `${exportFileBaseName(project.root.name)}.rbxmx`;
+    downloadTextFile(filename, exportProjectRbxmx(project), "application/xml");
+    setNotice(
+      project.wrapInModel
+        ? `${filename} ke-download, isinya Model > ${project.root.name}. Di Studio: drag file-nya ke StarterGui, lalu pindahkan ScreenGui di dalam Model ke StarterGui (Model-nya boleh dihapus).`
+        : `${filename} ke-download. Di Studio: drag file-nya langsung ke StarterGui, lalu Play buat cek hasilnya.`,
+    );
+  }, [downloadTextFile, project]);
+
+  const downloadProjectJson = useCallback(() => {
+    const filename = `${exportFileBaseName(project.root.name)}.crestgui.json`;
+    downloadTextFile(filename, serializeProjectJson(project), "application/json");
+    setNotice(`${filename} ke-download. Simpan baik-baik — file itu project lu, bisa dibuka lagi dari panel Export.`);
+  }, [downloadTextFile, project]);
+
+  const importProjectJson = useCallback(
+    async (file: File) => {
+      const text = await file.text();
+      const result = parseProjectJson(text);
+      if (!result.ok) {
+        setNotice(result.error);
+        return;
+      }
+      if (
+        elementCount > 0 &&
+        !window.confirm(
+          `Buka project "${result.project.root.name}" dari ${file.name}? Canvas sekarang bakal ketimpa (masih bisa undo).`,
+        )
+      ) {
+        return;
+      }
+      replaceProject(
+        result.project,
+        `Project "${result.project.root.name}" kebuka dari ${file.name}.`,
       );
     },
     [elementCount, replaceProject],
@@ -476,7 +541,7 @@ export default function GuiBuilderPage() {
     } catch {
       /* abaikan */
     }
-    replaceProject(createHudTemplate(), "Autosave dihapus, template HUD dimuat ulang.");
+    replaceProject(createTemplate("hud"), "Autosave dihapus, template HUD dimuat ulang.");
   }, [replaceProject]);
 
   // --- keyboard -----------------------------------------------------------
@@ -1349,7 +1414,7 @@ export default function GuiBuilderPage() {
               />
               <ToggleField
                 label="Bungkus Model saat export"
-                hint="Export .rbxmx menyusul di PR berikutnya; struktur parent-child tetap sama"
+                hint="Hasil export dibungkus Model > ScreenGui biar rapi di Explorer"
                 checked={project.wrapInModel}
                 onChange={(checked) => commit({ ...project, wrapInModel: checked })}
               />
@@ -1725,6 +1790,105 @@ export default function GuiBuilderPage() {
     </div>
   );
 
+  const exportPanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b-2 border-[#171717]/10 px-3 py-2.5">
+        <h2 className="flex items-center gap-2 text-sm font-black text-[#0369a1]">
+          <Package className="h-4 w-4" /> Export & Simpan
+        </h2>
+        <p className="mt-0.5 text-xs leading-snug text-neutral-500">
+          Export .rbxmx buat di-drag ke StarterGui di Roblox Studio.
+          Semua jalan di browser lu, project tidak naik server.
+        </p>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        <div className="rounded-xl border-2 border-[#171717]/12 bg-white/60 p-3">
+          <p className="text-sm font-extrabold text-neutral-900 lg:text-xs">
+            {project.root.name} · {elementCount} elemen
+          </p>
+          <p className="mt-1 font-mono text-[11px] break-all text-neutral-500">
+            {exportFileBaseName(project.root.name)}.rbxmx
+            {project.wrapInModel ? ` — isi: Model > ${project.root.name} > ${elementCount} elemen` : ` — isi: ${project.root.name} (ScreenGui) > ${elementCount} elemen`}
+          </p>
+          {elementCount === 0 && (
+            <p className="mt-2 text-xs font-semibold text-amber-800">
+              Canvas masih kosong — export tetap jalan, tapi isinya
+              ScreenGui kosong. Tambah elemen atau muat template dulu ya.
+            </p>
+          )}
+        </div>
+        <ToggleField
+          label="Bungkus Model"
+          hint="Nyala: file berisi Model > ScreenGui biar rapi. Mati: ScreenGui langsung, drag ke StarterGui beres"
+          checked={project.wrapInModel}
+          onChange={(checked) => commit({ ...project, wrapInModel: checked })}
+        />
+        <button
+          type="button"
+          onClick={downloadRbxmx}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#171717] bg-[#38bdf8] px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717]"
+        >
+          <Download className="h-4 w-4" />
+          Download .rbxmx
+        </button>
+        <div className="rounded-xl border-2 border-dashed border-[#0284c7]/50 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-700">
+          <p className="font-extrabold text-neutral-900">Cara pakai di Studio:</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-4">
+            <li>Download file .rbxmx di atas.</li>
+            {project.wrapInModel ? (
+              <li>
+                Drag file-nya ke <strong>StarterGui</strong> di Explorer,
+                buka Model-nya, lalu pindahkan <strong>{project.root.name}</strong>{" "}
+                (ScreenGui) keluar ke StarterGui. Model kosongnya boleh dihapus.
+              </li>
+            ) : (
+              <li>
+                Drag file-nya langsung ke <strong>StarterGui</strong> di
+                Explorer Studio.
+              </li>
+            )}
+            <li>
+              Tekan Play, lalu cek pakai device emulator Studio (HP
+              landscape + portrait) — posisi, ukuran, warna, corner, dan
+              teks harus sama kayak preview di sini.
+            </li>
+          </ol>
+        </div>
+        <div className="border-t-2 border-[#171717]/10 pt-3">
+          <p className={LABEL_CLASS}>Project JSON (simpan / buka lagi)</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={downloadProjectJson}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-xl border-2 border-[#171717] bg-white px-3 text-sm font-extrabold hover:bg-[#38bdf8]/20"
+            >
+              <Save className="h-4 w-4" /> Simpan JSON
+            </button>
+            <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-[#171717] bg-white px-3 text-sm font-extrabold hover:bg-[#38bdf8]/20">
+              <Upload className="h-4 w-4" /> Buka JSON
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="sr-only"
+                aria-label="Buka file project JSON"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void importProjectJson(file);
+                }}
+              />
+            </label>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-neutral-500">
+            Autosave lokal tetap jalan tiap lu edit. JSON buat cadangan /
+            pindah perangkat. Save ke akun menyusul setelah audit
+            backend/RLS beres.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
 
@@ -1749,7 +1913,7 @@ export default function GuiBuilderPage() {
                 GUI Builder
               </h1>
               <span className="rounded-md border border-amber-700/40 bg-amber-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
-                PREVIEW DEVICE + AUTO SCALE — EXPORT .RBXMX MENYUSUL
+                CREST-09 · EXPORT .RBXMX KE STUDIO
               </span>
               <span className="rounded-md border border-[#0284c7]/30 bg-[#38bdf8]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#0369a1]">
                 100% CLIENT-SIDE
@@ -1758,9 +1922,9 @@ export default function GuiBuilderPage() {
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-neutral-600 sm:text-sm">
               Bangun GUI Roblox langsung di browser: geser elemen, atur
               UDim2 + AnchorPoint, susun parent-child di layers, cek
-              preview HP/tablet/desktop, lalu Auto Scale biar proporsional
-              di semua device. Export .rbxmx ke Studio menyusul di PR
-              berikutnya. Project lu autosave di browser ini, tidak naik
+              preview HP/tablet/desktop, Auto Scale biar proporsional di
+              semua device, lalu export .rbxmx dan drag ke StarterGui di
+              Studio. Project lu autosave di browser ini, tidak naik
               server.
             </p>
           </div>
@@ -1865,6 +2029,14 @@ export default function GuiBuilderPage() {
               () => openPanel("autoscale"),
               { active: rightPanel === "autoscale" },
             )}
+            {sidebarSection("Export")}
+            {sidebarButton(
+              "export",
+              <Package className="h-4.5 w-4.5" />,
+              "Export .rbxmx",
+              () => openPanel("export"),
+              { active: rightPanel === "export" },
+            )}
             {sidebarButton(
               "snap",
               <Magnet className="h-4.5 w-4.5" />,
@@ -1872,18 +2044,18 @@ export default function GuiBuilderPage() {
               () => setSnapEnabled((value) => !value),
               { active: snapEnabled },
             )}
-            {sidebarSection("Mulai")}
-            {sidebarButton(
-              "template-hud",
-              <LayoutTemplate className="h-4.5 w-4.5" />,
-              "Template HUD",
-              () => loadTemplate("hud"),
-            )}
-            {sidebarButton(
-              "template-blank",
-              <FilePlus className="h-4.5 w-4.5" />,
-              "Canvas kosong",
-              () => loadTemplate("blank"),
+            {sidebarSection("Mulai / Template")}
+            {GUI_TEMPLATES.map((template) =>
+              sidebarButton(
+                `template-${template.kind}`,
+                template.kind === "blank" ? (
+                  <FilePlus className="h-4.5 w-4.5" />
+                ) : (
+                  <LayoutTemplate className="h-4.5 w-4.5" />
+                ),
+                template.label,
+                () => loadTemplate(template.kind),
+              ),
             )}
             {sidebarButton(
               "reset",
@@ -2122,7 +2294,9 @@ export default function GuiBuilderPage() {
               ? devicePanel
               : rightPanel === "autoscale"
                 ? autoScalePanel
-                : propertiesPanel}
+                : rightPanel === "export"
+                  ? exportPanel
+                  : propertiesPanel}
           </aside>
 
           {/* Quick action elemen terpilih di HP: melayang di bawah canvas,
@@ -2177,9 +2351,11 @@ export default function GuiBuilderPage() {
             <h2 className="text-sm font-black text-[#0369a1]">Yang sudah jalan</h2>
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
               Drag/resize/snap, multi-select, undo/redo, layers parent-child,
-              properties UDim2 + AnchorPoint, template HUD, autosave lokal,
-              preview device HP/tablet/desktop + overlay topbar/safe area,
-              Auto Scale dengan preview perubahan, peringatan kepotong. Di
+              properties UDim2 + AnchorPoint, template HUD/menu/shop/
+              dialog/loading, autosave lokal + simpan/buka JSON, preview
+              device HP/tablet/desktop + overlay topbar/safe area, Auto
+              Scale dengan preview perubahan, peringatan kepotong, dan
+              export .rbxmx (bisa dibungkus Model). Di
               HP semua toolbar masuk sidebar — ciutkan, teksnya hilang,
               tinggal ikon.
             </p>
@@ -2187,9 +2363,9 @@ export default function GuiBuilderPage() {
           <div className="crest-panel p-4">
             <h2 className="text-sm font-black text-[#0369a1]">Yang belum</h2>
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
-              Export .rbxmx ke Studio (bisa dibungkus Model), katalog
-              CREST-09, dan save ke akun. Save akun nunggu audit
-              backend/RLS beres dulu.
+              Save project ke akun dan export script Luau command-bar.
+              Save akun nunggu audit backend/RLS beres dulu; Luau jadi
+              alternatif belakangan, export utama tetap .rbxmx.
             </p>
           </div>
           <div className="crest-panel p-4">
@@ -2197,8 +2373,9 @@ export default function GuiBuilderPage() {
             <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
               Elemen nempel pojok? Pakai Position scale 1 + AnchorPoint 1,
               offset negatif buat jarak dari tepi — contohnya tombol LOMPAT
-              di template HUD. Habis desain di referensi, jalanin Auto Scale
-              lalu cek preview device aktif: yang kepotong ditandai merah.
+              di template HUD. Habis desain di referensi, jalanin Auto Scale,
+              cek preview device aktif (yang kepotong ditandai merah), baru
+              export .rbxmx dari sidebar dan drag ke StarterGui.
             </p>
           </div>
         </section>
@@ -2234,7 +2411,9 @@ export default function GuiBuilderPage() {
                     ? "Preview Device"
                     : mobilePanel === "autoscale"
                       ? "Auto Scale"
-                      : "Properties"}
+                      : mobilePanel === "export"
+                        ? "Export & Simpan"
+                        : "Properties"}
               </span>
               <button
                 type="button"
@@ -2251,7 +2430,9 @@ export default function GuiBuilderPage() {
                 ? devicePanel
                 : mobilePanel === "autoscale"
                   ? autoScalePanel
-                  : propertiesPanel}
+                  : mobilePanel === "export"
+                    ? exportPanel
+                    : propertiesPanel}
           </div>
         </div>
       )}
