@@ -9,7 +9,7 @@ import { SITE_URL } from "@/lib/siteUrl";
 
 export const SITE_NAME = "CrestTools";
 export const SITE_DESCRIPTION =
-  "8 tools Roblox tanpa ribet langsung dari browser: Skybox Converter 360°, RBXMX Backdoor Scanner, Decal ke Image ID, Audio Editor, Asset ID Extractor, Robux Tax Calculator, Lua Formatter, dan Color3.";
+  "9 tools Roblox tanpa ribet langsung dari browser: GUI Builder export .rbxmx, Skybox Converter 360°, RBXMX Backdoor Scanner, Decal ke Image ID, Audio Editor, Asset ID Extractor, Robux Tax Calculator, Lua Formatter, dan Color3.";
 
 interface PageSeo {
   title: string;
@@ -60,6 +60,12 @@ export const TOOL_SEO: Record<string, PageSeo> = {
     description:
       "Bedah file .rbxmx atau tempel script untuk scan pola backdoor seperti require asset eksternal dan loadstring. 100% di browser, file tidak naik server.",
     keywords: ["roblox backdoor scanner", "rbxmx inspector", "cek backdoor model roblox"],
+  },
+  "gui-builder": {
+    title: "GUI Builder Roblox — Bangun UI, Preview HP, Export .rbxmx",
+    description:
+      "Bangun GUI Roblox di browser ala Figma: drag/resize/snap, layers parent-child, properties UDim2 + AnchorPoint, preview Mobile Landscape/Portrait, Auto Scale, template HUD/menu/shop, lalu export .rbxmx ke StarterGui Studio. 100% client-side.",
+    keywords: ["gui builder roblox", "roblox ui builder", "export rbxmx gui", "auto scale gui roblox"],
   },
   "audio-editor": {
     title: "Audio Editor — Trim, Pitch & Speed, Export MP3/OGG/WAV",

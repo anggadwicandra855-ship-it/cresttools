@@ -9,6 +9,8 @@
 // Semua fungsi di file ini murni (tidak menyentuh DOM/localStorage) dan
 // immutable: operasi pohon mengembalikan array baru, input tidak diubah.
 
+import { serializeDocument, type XmlNode } from "./rbxmx";
+
 export type GuiClassName =
   | "Frame"
   | "TextLabel"
@@ -1309,4 +1311,765 @@ export function planAutoScale(
         : { ...project, root: { ...project.root, children: nextChildren } },
     changes,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Template lengkap (PR export): menu utama, shop grid, dialog, loading.
+// Semua pakai Position/Size scale + AnchorPoint supaya masuk akal di
+// Mobile Landscape maupun Portrait tanpa Auto Scale dulu; offset hanya
+// buat jarak tepi yang memang tetap pixel.
+// ---------------------------------------------------------------------------
+
+const templateProject = (name: string, children: GuiElement[]): GuiProject => {
+  const project = createBlankProject();
+  project.root.name = name;
+  project.root.children = children;
+  return project;
+};
+
+const corner = (radius: number): GuiModifiers => ({
+  ...emptyModifiers(),
+  cornerRadius: udim(0, radius),
+});
+
+const cornerStroke = (radius: number, thickness = 2): GuiModifiers => ({
+  ...emptyModifiers(),
+  cornerRadius: udim(0, radius),
+  stroke: { color: "#171717", thickness, transparency: 0, applyStrokeMode: "Border" },
+});
+
+export type GuiTemplateKind = "hud" | "blank" | "menu" | "shop" | "dialog" | "loading";
+
+export const GUI_TEMPLATES: { kind: GuiTemplateKind; label: string; hint: string }[] = [
+  { kind: "hud", label: "Template HUD", hint: "Health bar + tombol lompat" },
+  { kind: "menu", label: "Template Menu Utama", hint: "Judul game + tombol Play/Shop/Setting" },
+  { kind: "shop", label: "Template Shop", hint: "Grid item yang bisa di-scroll" },
+  { kind: "dialog", label: "Template Dialog", hint: "Popup konfirmasi Ya/Batal" },
+  { kind: "loading", label: "Template Loading", hint: "Judul + progress bar" },
+  { kind: "blank", label: "Canvas kosong", hint: "ScreenGui kosong dari nol" },
+];
+
+export function createMenuTemplate(): GuiProject {
+  const title = createElement("TextLabel", {
+    name: "GameTitle",
+    position: udim2(0.5, 0, 0.22, 0),
+    size: udim2(0.8, 0, 0.16, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundTransparency: 1,
+    text: "CREST ADVENTURE",
+    font: "GothamBlack",
+    textSize: 56,
+    textScaled: true,
+    textColor: "#faf6ee",
+    modifiers: {
+      ...emptyModifiers(),
+      textSizeConstraint: { min: 20, max: 72 },
+    },
+  });
+  const subtitle = createElement("TextLabel", {
+    name: "Subtitle",
+    position: udim2(0.5, 0, 0.33, 0),
+    size: udim2(0.7, 0, 0.06, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundTransparency: 1,
+    text: "Siap main bareng komunitas Crest?",
+    textSize: 20,
+    textScaled: true,
+    textColor: "#7dd3fc",
+    modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 12, max: 24 } },
+  });
+  const menuButton = (name: string, text: string, y: number, color: string) =>
+    createElement("TextButton", {
+      name,
+      position: udim2(0.5, 0, y, 0),
+      size: udim2(0.34, 0, 0.09, 0),
+      anchorPoint: { x: 0.5, y: 0.5 },
+      backgroundColor: color,
+      text,
+      textSize: 24,
+      textScaled: true,
+      textColor: "#171717",
+      modifiers: {
+        ...cornerStroke(12, 3),
+        textSizeConstraint: { min: 14, max: 28 },
+      },
+    });
+  const version = createElement("TextLabel", {
+    name: "VersionLabel",
+    position: udim2(1, -16, 1, -12),
+    size: udim2(0.3, 0, 0.045, 0),
+    anchorPoint: { x: 1, y: 1 },
+    backgroundTransparency: 1,
+    text: "v1.0",
+    textSize: 14,
+    textColor: "#faf6ee",
+    textXAlignment: "Right",
+  });
+  return templateProject("MainMenuGui", [
+    title,
+    subtitle,
+    menuButton("PlayButton", "▶  PLAY", 0.48, "#38bdf8"),
+    menuButton("ShopButton", "🛒  SHOP", 0.6, "#fffdf8"),
+    menuButton("SettingsButton", "⚙  SETTING", 0.72, "#fffdf8"),
+    version,
+  ]);
+}
+
+export function createShopTemplate(): GuiProject {
+  const itemCard = (index: number, label: string, price: string, color: string) => {
+    const col = index % 3;
+    const row = Math.floor(index / 3);
+    return createElement("Frame", {
+      name: `Item${index + 1}`,
+      position: udim2(0.04 + col * 0.32, 0, 0.04 + row * 0.46, 0),
+      size: udim2(0.28, 0, 0.4, 0),
+      anchorPoint: { x: 0, y: 0 },
+      backgroundColor: "#fffdf8",
+      modifiers: cornerStroke(12),
+      children: [
+        createElement("Frame", {
+          name: "ItemIcon",
+          position: udim2(0.5, 0, 0.36, 0),
+          size: udim2(0.62, 0, 0.52, 0),
+          anchorPoint: { x: 0.5, y: 0.5 },
+          backgroundColor: color,
+          modifiers: corner(10),
+        }),
+        createElement("TextLabel", {
+          name: "ItemName",
+          position: udim2(0.5, 0, 0.72, 0),
+          size: udim2(0.92, 0, 0.16, 0),
+          anchorPoint: { x: 0.5, y: 0.5 },
+          backgroundTransparency: 1,
+          text: label,
+          textSize: 16,
+          textScaled: true,
+          modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 10, max: 18 } },
+        }),
+        createElement("TextButton", {
+          name: "BuyButton",
+          position: udim2(0.5, 0, 0.9, 0),
+          size: udim2(0.8, 0, 0.16, 0),
+          anchorPoint: { x: 0.5, y: 0.5 },
+          backgroundColor: "#38bdf8",
+          text: price,
+          textSize: 15,
+          textScaled: true,
+          modifiers: {
+            ...cornerStroke(8),
+            textSizeConstraint: { min: 10, max: 18 },
+          },
+        }),
+      ],
+    });
+  };
+  const items: [string, string, string][] = [
+    ["Pedang Kayu", "🪙 100", "#fbbf24"],
+    ["Perisai Besi", "🪙 250", "#94a3b8"],
+    ["Ramuan HP", "🪙 50", "#f87171"],
+    ["Sepatu Lari", "🪙 180", "#4ade80"],
+    ["Topi Keren", "🪙 300", "#c084fc"],
+    ["Sayap Mini", "🪙 500", "#7dd3fc"],
+  ];
+  const panel = createElement("Frame", {
+    name: "ShopPanel",
+    position: udim2(0.5, 0, 0.52, 0),
+    size: udim2(0.72, 0, 0.82, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundColor: "#171717",
+    clipsDescendants: true,
+    modifiers: cornerStroke(16, 3),
+    children: [
+      createElement("TextLabel", {
+        name: "ShopTitle",
+        position: udim2(0.5, 0, 0.07, 0),
+        size: udim2(0.8, 0, 0.1, 0),
+        anchorPoint: { x: 0.5, y: 0.5 },
+        backgroundTransparency: 1,
+        text: "🛒  SHOP",
+        font: "GothamBlack",
+        textSize: 32,
+        textScaled: true,
+        textColor: "#faf6ee",
+        modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 16, max: 36 } },
+      }),
+      createElement("TextButton", {
+        name: "CloseButton",
+        position: udim2(1, -14, 0, 14),
+        size: udim2(0, 44, 0, 44),
+        anchorPoint: { x: 1, y: 0 },
+        backgroundColor: "#f87171",
+        text: "✕",
+        textSize: 20,
+        modifiers: cornerStroke(10),
+      }),
+      createElement("ScrollingFrame", {
+        name: "ItemGrid",
+        position: udim2(0.5, 0, 0.56, 0),
+        size: udim2(0.94, 0, 0.8, 0),
+        anchorPoint: { x: 0.5, y: 0.5 },
+        backgroundTransparency: 1,
+        borderSizePixel: 0,
+        canvasSize: udim2(0, 0, 1.6, 0),
+        scrollBarThickness: 6,
+        scrollingDirection: "Y",
+        children: items.map(([label, price, color], index) =>
+          itemCard(index, label, price, color),
+        ),
+      }),
+    ],
+  });
+  return templateProject("ShopGui", [panel]);
+}
+
+export function createDialogTemplate(): GuiProject {
+  const backdrop = createElement("Frame", {
+    name: "Backdrop",
+    position: udim2(0, 0, 0, 0),
+    size: udim2(1, 0, 1, 0),
+    anchorPoint: { x: 0, y: 0 },
+    backgroundColor: "#171717",
+    backgroundTransparency: 0.45,
+    borderSizePixel: 0,
+  });
+  const dialog = createElement("Frame", {
+    name: "DialogPanel",
+    position: udim2(0.5, 0, 0.5, 0),
+    size: udim2(0.52, 0, 0.44, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundColor: "#fffdf8",
+    modifiers: cornerStroke(16, 3),
+    children: [
+      createElement("TextLabel", {
+        name: "DialogTitle",
+        position: udim2(0.5, 0, 0.16, 0),
+        size: udim2(0.88, 0, 0.2, 0),
+        anchorPoint: { x: 0.5, y: 0.5 },
+        backgroundTransparency: 1,
+        text: "Yakin mau keluar?",
+        font: "GothamBlack",
+        textSize: 28,
+        textScaled: true,
+        modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 15, max: 30 } },
+      }),
+      createElement("TextLabel", {
+        name: "DialogMessage",
+        position: udim2(0.5, 0, 0.42, 0),
+        size: udim2(0.84, 0, 0.26, 0),
+        anchorPoint: { x: 0.5, y: 0.5 },
+        backgroundTransparency: 1,
+        text: "Progres yang belum tersimpan bakal hilang.",
+        font: "Gotham",
+        textSize: 18,
+        textScaled: true,
+        textColor: "#525252",
+        modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 12, max: 20 } },
+      }),
+      createElement("TextButton", {
+        name: "ConfirmButton",
+        position: udim2(0.27, 0, 0.8, 0),
+        size: udim2(0.4, 0, 0.24, 0),
+        anchorPoint: { x: 0.5, y: 0.5 },
+        backgroundColor: "#38bdf8",
+        text: "YA, KELUAR",
+        textSize: 18,
+        textScaled: true,
+        modifiers: {
+          ...cornerStroke(12, 3),
+          textSizeConstraint: { min: 12, max: 20 },
+        },
+      }),
+      createElement("TextButton", {
+        name: "CancelButton",
+        position: udim2(0.73, 0, 0.8, 0),
+        size: udim2(0.4, 0, 0.24, 0),
+        anchorPoint: { x: 0.5, y: 0.5 },
+        backgroundColor: "#e8e2d4",
+        text: "BATAL",
+        textSize: 18,
+        textScaled: true,
+        modifiers: {
+          ...cornerStroke(12, 3),
+          textSizeConstraint: { min: 12, max: 20 },
+        },
+      }),
+    ],
+  });
+  return templateProject("DialogGui", [backdrop, dialog]);
+}
+
+export function createLoadingTemplate(): GuiProject {
+  const title = createElement("TextLabel", {
+    name: "LoadingTitle",
+    position: udim2(0.5, 0, 0.36, 0),
+    size: udim2(0.8, 0, 0.14, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundTransparency: 1,
+    text: "CREST ADVENTURE",
+    font: "GothamBlack",
+    textSize: 48,
+    textScaled: true,
+    textColor: "#faf6ee",
+    modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 18, max: 56 } },
+  });
+  const barBack = createElement("Frame", {
+    name: "ProgressBack",
+    position: udim2(0.5, 0, 0.56, 0),
+    size: udim2(0.56, 0, 0.045, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundColor: "#262626",
+    clipsDescendants: true,
+    modifiers: cornerStroke(999, 2),
+    children: [
+      createElement("Frame", {
+        name: "ProgressFill",
+        position: udim2(0, 0, 0, 0),
+        size: udim2(0.65, 0, 1, 0),
+        anchorPoint: { x: 0, y: 0 },
+        backgroundColor: "#38bdf8",
+        borderSizePixel: 0,
+        modifiers: corner(999),
+      }),
+    ],
+  });
+  const status = createElement("TextLabel", {
+    name: "LoadingStatus",
+    position: udim2(0.5, 0, 0.65, 0),
+    size: udim2(0.7, 0, 0.06, 0),
+    anchorPoint: { x: 0.5, y: 0.5 },
+    backgroundTransparency: 1,
+    text: "Memuat dunia… 65%",
+    font: "Gotham",
+    textSize: 18,
+    textScaled: true,
+    textColor: "#7dd3fc",
+    modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 12, max: 20 } },
+  });
+  const tip = createElement("TextLabel", {
+    name: "LoadingTip",
+    position: udim2(0.5, 0, 1, -28),
+    size: udim2(0.84, 0, 0.06, 0),
+    anchorPoint: { x: 0.5, y: 1 },
+    backgroundTransparency: 1,
+    text: "Tips: tekan tombol LOMPAT dua kali buat double jump!",
+    font: "Gotham",
+    textSize: 15,
+    textScaled: true,
+    textColor: "#a3a3a3",
+    modifiers: { ...emptyModifiers(), textSizeConstraint: { min: 11, max: 16 } },
+  });
+  const project = templateProject("LoadingGui", [title, barBack, status, tip]);
+  project.root.ignoreGuiInset = true;
+  project.root.resetOnSpawn = false;
+  return project;
+}
+
+export function createTemplate(kind: GuiTemplateKind): GuiProject {
+  switch (kind) {
+    case "hud":
+      return createHudTemplate();
+    case "menu":
+      return createMenuTemplate();
+    case "shop":
+      return createShopTemplate();
+    case "dialog":
+      return createDialogTemplate();
+    case "loading":
+      return createLoadingTemplate();
+    case "blank":
+      return createBlankProject();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Simpan / buka project JSON + nama file export.
+// ---------------------------------------------------------------------------
+
+export function serializeProjectJson(project: GuiProject): string {
+  return JSON.stringify(project, null, 2) + "\n";
+}
+
+export type ProjectJsonResult =
+  | { ok: true; project: GuiProject }
+  | { ok: false; error: string };
+
+/** Parse file JSON project dari user; yang rusak ditolak dengan pesan halus. */
+export function parseProjectJson(text: string): ProjectJsonResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {
+      ok: false,
+      error: "File itu bukan JSON yang valid. Pastikan file hasil tombol Simpan JSON dari GUI Builder.",
+    };
+  }
+  const project = sanitizeProject(parsed);
+  if (!project) {
+    return {
+      ok: false,
+      error: "JSON-nya kebaca tapi bukan project GUI Builder (versi/root tidak cocok). Canvas lu tidak berubah.",
+    };
+  }
+  return { ok: true, project };
+}
+
+/** Nama file aman dari nama root/project: "Main Menu!" -> "Main-Menu". */
+export function exportFileBaseName(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[^\p{L}\p{N}_-]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+  return cleaned || "ScreenGui";
+}
+
+// ---------------------------------------------------------------------------
+// Export .rbxmx: pohon elemen -> XmlNode -> serialize pakai mesin rbxmx.ts.
+//
+// Format property mengikuti file Save to File Roblox Studio: enum sebagai
+// <token> berisi nilai Enum-nya, Color3 sebagai R/G/B 0..1, UDim2 sebagai
+// XS/XO/YS/YO, UDim sebagai S/O, AnchorPoint Vector2 X/Y, Image sebagai
+// Content>url. Modifier jadi Item anak beneran (UICorner/UIStroke/
+// UIPadding/UIAspectRatioConstraint/UITextSizeConstraint/UIScale).
+// Teks/nama di-escape XML (& < >) karena serializer menulis text raw
+// apa adanya — itu yang menjaga Source script byte-per-byte di scanner.
+// ---------------------------------------------------------------------------
+
+const escapeXmlText = (value: string): string =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const xmlElement = (
+  tag: string,
+  attributes: [string, string][],
+  children: XmlNode[],
+): XmlNode => ({
+  kind: "element",
+  tag,
+  attributes: attributes.map(([name, value]) => ({ name, value })),
+  children,
+  raw: "",
+  instanceId: null,
+});
+
+const xmlText = (value: string): XmlNode => ({
+  kind: "text",
+  tag: "",
+  attributes: [],
+  children: [],
+  raw: escapeXmlText(value),
+  instanceId: null,
+});
+
+/** Angka rapi buat XML: bulat tanpa desimal, pecahan maks 6 digit. */
+const xmlNumber = (value: number): string => {
+  if (!Number.isFinite(value)) return "0";
+  const rounded = Math.round(value * 1e6) / 1e6;
+  return Object.is(rounded, -0) ? "0" : String(rounded);
+};
+
+const prop = (tag: string, name: string, children: XmlNode[]): XmlNode =>
+  xmlElement(tag, [["name", name]], children);
+
+const stringProp = (name: string, value: string) => prop("string", name, [xmlText(value)]);
+const boolProp = (name: string, value: boolean) =>
+  prop("bool", name, [xmlText(value ? "true" : "false")]);
+const intProp = (name: string, value: number) =>
+  prop("int", name, [xmlText(String(Math.round(value)))]);
+const floatProp = (name: string, value: number) =>
+  prop("float", name, [xmlText(xmlNumber(value))]);
+const tokenProp = (name: string, value: number) =>
+  prop("token", name, [xmlText(String(value))]);
+
+function hexToRgb01(hex: string): { r: number; g: number; b: number } {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return { r: 1, g: 1, b: 1 };
+  const value = parseInt(match[1], 16);
+  return {
+    r: ((value >> 16) & 255) / 255,
+    g: ((value >> 8) & 255) / 255,
+    b: (value & 255) / 255,
+  };
+}
+
+const color3Prop = (name: string, hex: string) => {
+  const { r, g, b } = hexToRgb01(hex);
+  return prop("Color3", name, [
+    xmlElement("R", [], [xmlText(xmlNumber(r))]),
+    xmlElement("G", [], [xmlText(xmlNumber(g))]),
+    xmlElement("B", [], [xmlText(xmlNumber(b))]),
+  ]);
+};
+
+const udim2Prop = (name: string, value: UDim2) =>
+  prop("UDim2", name, [
+    xmlElement("XS", [], [xmlText(xmlNumber(value.x.scale))]),
+    xmlElement("XO", [], [xmlText(xmlNumber(value.x.offset))]),
+    xmlElement("YS", [], [xmlText(xmlNumber(value.y.scale))]),
+    xmlElement("YO", [], [xmlText(xmlNumber(value.y.offset))]),
+  ]);
+
+const udimProp = (name: string, value: UDim) =>
+  prop("UDim", name, [
+    xmlElement("S", [], [xmlText(xmlNumber(value.scale))]),
+    xmlElement("O", [], [xmlText(xmlNumber(value.offset))]),
+  ]);
+
+const vector2Prop = (name: string, value: AnchorPoint) =>
+  prop("Vector2", name, [
+    xmlElement("X", [], [xmlText(xmlNumber(value.x))]),
+    xmlElement("Y", [], [xmlText(xmlNumber(value.y))]),
+  ]);
+
+const contentProp = (name: string, url: string) =>
+  prop("Content", name, [xmlElement("url", [], [xmlText(url)])]);
+
+/** Nilai Enum.Font (legacy) buat font yang disediakan editor. */
+const FONT_TOKENS: Record<string, number> = {
+  Arial: 1,
+  ArialBold: 2,
+  SourceSans: 3,
+  SourceSansBold: 4,
+  Cartoon: 9,
+  Code: 10,
+  SciFi: 12,
+  Arcade: 13,
+  Fantasy: 14,
+  Gotham: 17,
+  GothamBold: 19,
+  GothamBlack: 20,
+};
+
+const TEXT_X_TOKENS: Record<TextXAlignment, number> = { Left: 0, Center: 1, Right: 2 };
+const TEXT_Y_TOKENS: Record<TextYAlignment, number> = { Top: 0, Center: 1, Bottom: 2 };
+const SCALE_TYPE_TOKENS: Record<ImageScaleType, number> = {
+  Stretch: 0,
+  Slice: 1,
+  Tile: 2,
+  Fit: 3,
+  Crop: 4,
+};
+const APPLY_STROKE_TOKENS: Record<StrokeApplyMode, number> = {
+  Contextual: 0,
+  Border: 1,
+};
+const SCROLLING_DIRECTION_TOKENS: Record<ScrollingDirection, number> = {
+  X: 1,
+  Y: 2,
+  XY: 4,
+};
+
+interface ReferentCounter {
+  next: number;
+}
+
+function modifierItems(element: GuiElement, counter: ReferentCounter): XmlNode[] {
+  const items: XmlNode[] = [];
+  const item = (className: string, properties: XmlNode[]) => {
+    const referent = `RBX${counter.next}`;
+    counter.next += 1;
+    items.push(
+      xmlElement(
+        "Item",
+        [
+          ["class", className],
+          ["referent", referent],
+        ],
+        [xmlElement("Properties", [], properties)],
+      ),
+    );
+  };
+  const m = element.modifiers;
+  if (m.cornerRadius) {
+    item("UICorner", [stringProp("Name", "UICorner"), udimProp("CornerRadius", m.cornerRadius)]);
+  }
+  if (m.stroke) {
+    item("UIStroke", [
+      stringProp("Name", "UIStroke"),
+      tokenProp("ApplyStrokeMode", APPLY_STROKE_TOKENS[m.stroke.applyStrokeMode]),
+      color3Prop("Color", m.stroke.color),
+      boolProp("Enabled", true),
+      floatProp("Thickness", m.stroke.thickness),
+      floatProp("Transparency", m.stroke.transparency),
+    ]);
+  }
+  if (m.padding) {
+    item("UIPadding", [
+      stringProp("Name", "UIPadding"),
+      udimProp("PaddingBottom", udim(0, m.padding.bottom)),
+      udimProp("PaddingLeft", udim(0, m.padding.left)),
+      udimProp("PaddingRight", udim(0, m.padding.right)),
+      udimProp("PaddingTop", udim(0, m.padding.top)),
+    ]);
+  }
+  if (m.aspectRatio !== null) {
+    item("UIAspectRatioConstraint", [
+      stringProp("Name", "UIAspectRatioConstraint"),
+      floatProp("AspectRatio", m.aspectRatio),
+      // AspectType FitWithinMaxSize = 0, DominantAxis Width = 0 (default Studio).
+      tokenProp("AspectType", 0),
+      tokenProp("DominantAxis", 0),
+    ]);
+  }
+  if (m.textSizeConstraint) {
+    item("UITextSizeConstraint", [
+      stringProp("Name", "UITextSizeConstraint"),
+      intProp("MaxTextSize", m.textSizeConstraint.max),
+      intProp("MinTextSize", m.textSizeConstraint.min),
+    ]);
+  }
+  if (m.uiScale !== null) {
+    item("UIScale", [stringProp("Name", "UIScale"), floatProp("Scale", m.uiScale)]);
+  }
+  return items;
+}
+
+function elementItem(element: GuiElement, counter: ReferentCounter): XmlNode {
+  const referent = `RBX${counter.next}`;
+  counter.next += 1;
+  const isText = element.className === "TextLabel" || element.className === "TextButton";
+  const isImage = element.className === "ImageLabel" || element.className === "ImageButton";
+  const isButton = element.className === "TextButton" || element.className === "ImageButton";
+
+  const properties: XmlNode[] = [
+    stringProp("Name", element.name || element.className),
+    boolProp("Active", element.active),
+    vector2Prop("AnchorPoint", element.anchorPoint),
+    ...(isButton ? [boolProp("AutoButtonColor", element.autoButtonColor)] : []),
+    color3Prop("BackgroundColor3", element.backgroundColor),
+    floatProp("BackgroundTransparency", element.backgroundTransparency),
+    color3Prop("BorderColor3", element.borderColor),
+    intProp("BorderSizePixel", element.borderSizePixel),
+    boolProp("ClipsDescendants", element.clipsDescendants),
+    udim2Prop("Position", element.position),
+    floatProp("Rotation", element.rotation),
+    udim2Prop("Size", element.size),
+    boolProp("Visible", element.visible),
+    intProp("ZIndex", element.zIndex),
+  ];
+
+  if (isText) {
+    properties.push(
+      tokenProp("Font", FONT_TOKENS[element.font] ?? FONT_TOKENS.GothamBold),
+      boolProp("RichText", element.richText),
+      stringProp("Text", element.text),
+      color3Prop("TextColor3", element.textColor),
+      boolProp("TextScaled", element.textScaled),
+      floatProp("TextSize", element.textSize),
+      color3Prop("TextStrokeColor3", element.textStrokeColor),
+      floatProp("TextStrokeTransparency", element.textStrokeTransparency),
+      floatProp("TextTransparency", element.textTransparency),
+      boolProp("TextWrapped", element.textWrapped),
+      tokenProp("TextXAlignment", TEXT_X_TOKENS[element.textXAlignment]),
+      tokenProp("TextYAlignment", TEXT_Y_TOKENS[element.textYAlignment]),
+    );
+  }
+  if (isImage) {
+    properties.push(
+      contentProp("Image", element.image),
+      color3Prop("ImageColor3", element.imageColor),
+      floatProp("ImageTransparency", element.imageTransparency),
+      tokenProp("ScaleType", SCALE_TYPE_TOKENS[element.scaleType]),
+    );
+  }
+  if (element.className === "ScrollingFrame") {
+    properties.push(
+      udim2Prop("CanvasSize", element.canvasSize),
+      intProp("ScrollBarThickness", element.scrollBarThickness),
+      tokenProp("ScrollingDirection", SCROLLING_DIRECTION_TOKENS[element.scrollingDirection]),
+    );
+  }
+
+  return xmlElement(
+    "Item",
+    [
+      ["class", element.className],
+      ["referent", referent],
+    ],
+    [
+      xmlElement("Properties", [], properties),
+      ...modifierItems(element, counter),
+      ...element.children.map((child) => elementItem(child, counter)),
+    ],
+  );
+}
+
+/**
+ * Export project jadi isi file .rbxmx siap download + drag ke StarterGui.
+ * wrapInModel (dari project, bisa ditimpa options) membungkus ScreenGui
+ * dalam Model bernama sama biar rapi di Explorer.
+ */
+export function exportProjectRbxmx(
+  project: GuiProject,
+  options: { wrapInModel?: boolean } = {},
+): string {
+  const wrapInModel = options.wrapInModel ?? project.wrapInModel;
+  const counter: ReferentCounter = { next: 0 };
+  const screenGuiReferent = `RBX${counter.next}`;
+  counter.next += 1;
+  const screenGui = xmlElement(
+    "Item",
+    [
+      ["class", "ScreenGui"],
+      ["referent", screenGuiReferent],
+    ],
+    [
+      xmlElement("Properties", [], [
+        stringProp("Name", project.root.name || "ScreenGui"),
+        intProp("DisplayOrder", project.root.displayOrder),
+        boolProp("Enabled", true),
+        boolProp("IgnoreGuiInset", project.root.ignoreGuiInset),
+        boolProp("ResetOnSpawn", project.root.resetOnSpawn),
+        // ZIndexBehavior Sibling = 0 (default ScreenGui sekarang).
+        tokenProp("ZIndexBehavior", 0),
+      ]),
+      ...project.root.children.map((child) => elementItem(child, counter)),
+    ],
+  );
+
+  let topItem = screenGui;
+  if (wrapInModel) {
+    // Model jadi RBX terakhir biar referent ScreenGui tetap RBX0? Tidak:
+    // urutan referent bebas, yang penting unik. Model mengambil nomor
+    // berikutnya supaya tidak menggeser penomoran isi ScreenGui.
+    const modelReferent = `RBX${counter.next}`;
+    counter.next += 1;
+    topItem = xmlElement(
+      "Item",
+      [
+        ["class", "Model"],
+        ["referent", modelReferent],
+      ],
+      [
+        xmlElement("Properties", [], [
+          stringProp("Name", project.root.name || "ScreenGui"),
+        ]),
+        screenGui,
+      ],
+    );
+  }
+
+  const roblox = xmlElement(
+    "roblox",
+    [
+      ["xmlns:xmime", "http://www.w3.org/2005/05/xmlmime"],
+      ["xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"],
+      ["xsi:noNamespaceSchemaLocation", "http://www.roblox.com/roblox.xsd"],
+      ["version", "4"],
+    ],
+    [
+      xmlElement("External", [], [xmlText("null")]),
+      xmlElement("External", [], [xmlText("nil")]),
+      topItem,
+    ],
+  );
+  const declaration: XmlNode = {
+    kind: "pi",
+    tag: "",
+    attributes: [],
+    children: [],
+    raw: 'xml version="1.0" encoding="utf-8"',
+    instanceId: null,
+  };
+  return serializeDocument([declaration, roblox]);
 }

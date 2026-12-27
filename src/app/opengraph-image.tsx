@@ -62,7 +62,7 @@ export default function OpengraphImage() {
             Tools Roblox, tanpa ribet.
           </div>
           <div style={{ fontSize: 32, color: "#404040", marginTop: 18 }}>
-            8 tools langsung dari browser — tanpa instalasi.
+            9 tools langsung dari browser — tanpa instalasi.
           </div>
         </div>
 

@@ -27,8 +27,9 @@ export default function HomePage() {
             <span className="text-[#0284c7]">tanpa ribet.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-neutral-600 sm:text-lg">
-            Konversi skybox 360°, scan backdoor model, ubah decal jadi
-            Image ID, edit audio, sampai urusan Color3 — langsung dari
+            Bangun GUI dan export .rbxmx, konversi skybox 360°, scan
+            backdoor model, ubah decal jadi Image ID, edit audio, sampai
+            urusan Color3 — langsung dari
             browser, tanpa instalasi. Sebagian besar proses jalan di
             perangkat kamu sendiri.
           </p>
@@ -113,11 +114,11 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* ---------- KATALOG 6 TOOLS ---------- */}
+      {/* ---------- KATALOG TOOLS (hitungan dinamis dari LIVE_TOOLS) ---------- */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="crest-tag text-[#0369a1]">Katalog / 06 Tools Aktif</p>
+            <p className="crest-tag text-[#0369a1]">Katalog / {String(LIVE_TOOLS.length).padStart(2, "0")} Tools Aktif</p>
             <h2 className="mt-2 text-3xl font-black tracking-tight text-[#171717]">
               Tools siap pakai
             </h2>
