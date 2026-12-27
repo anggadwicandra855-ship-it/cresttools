@@ -21,6 +21,7 @@ import React, {
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -71,6 +72,9 @@ import {
   createElement,
   createHudTemplate,
   customDevice,
+  defaultAutoScaleReference,
+  deviceOrientation,
+  devicePresetById,
   duplicateElements,
   effectiveRootRect,
   findElement,
@@ -83,6 +87,7 @@ import {
   safeAreaRect,
   sanitizeProject,
   snapRect,
+  swapDeviceOrientation,
   uniqueElementName,
   updateElement,
   type AutoScaleScope,
@@ -158,7 +163,8 @@ export default function GuiBuilderPage() {
   const [customSize, setCustomSize] = useState({ width: 390, height: 844 });
   const [showOverlay, setShowOverlay] = useState(true);
   const [autoScaleScope, setAutoScaleScope] = useState<AutoScaleScope>("all");
-  const [autoScaleReferenceId, setAutoScaleReferenceId] = useState<string>("reference");
+  const [autoScaleReferenceId, setAutoScaleReferenceId] = useState<string>("auto");
+  const [autoScaleAfter, setAutoScaleAfter] = useState<string>("current");
   const [autoScaleOptions, setAutoScaleOptions] = useState({
     convertToScale: true,
     aspectRatio: true,
@@ -191,7 +197,7 @@ export default function GuiBuilderPage() {
   const device: DevicePreset =
     deviceId === "custom"
       ? customDevice(customSize.width, customSize.height)
-      : DEVICE_PRESETS.find((preset) => preset.id === deviceId) ?? DEVICE_PRESETS[0];
+      : devicePresetById(deviceId);
   const rootRect = useMemo(
     () => effectiveRootRect(device, project.root.ignoreGuiInset),
     [device, project.root.ignoreGuiInset],
@@ -206,10 +212,11 @@ export default function GuiBuilderPage() {
     [deviceIssues],
   );
   const autoScaleReference: DevicePreset =
-    autoScaleReferenceId === "current"
-      ? device
-      : DEVICE_PRESETS.find((preset) => preset.id === autoScaleReferenceId) ??
-        DEVICE_PRESETS[0];
+    autoScaleReferenceId === "auto"
+      ? defaultAutoScaleReference(device)
+      : autoScaleReferenceId === "current"
+        ? device
+        : devicePresetById(autoScaleReferenceId);
   // Rencana Auto Scale dihitung terus tapi TIDAK diterapkan sampai user
   // klik Terapkan — panelnya menampilkan daftar perubahannya dulu.
   const autoScalePlan = useMemo(
@@ -834,7 +841,7 @@ export default function GuiBuilderPage() {
           ),
           border:
             element.borderSizePixel > 0
-              ? `${element.borderSizePixel * scale}px solid #171717`
+              ? `${element.borderSizePixel * scale}px solid ${element.borderColor}`
               : undefined,
           borderRadius,
           boxShadow: stroke
@@ -871,7 +878,14 @@ export default function GuiBuilderPage() {
           <span
             className="pointer-events-none w-full"
             style={{
-              color: element.textColor,
+              color: hexToRgba(element.textColor, 1 - element.textTransparency),
+              WebkitTextStroke:
+                element.textStrokeTransparency < 1
+                  ? `${Math.max(1, scale)}px ${hexToRgba(
+                      element.textStrokeColor,
+                      1 - element.textStrokeTransparency,
+                    )}`
+                  : undefined,
               fontSize,
               fontWeight: element.font.toLowerCase().includes("bold") ||
               element.font.toLowerCase().includes("black")
@@ -895,7 +909,7 @@ export default function GuiBuilderPage() {
           <span
             className="pointer-events-none flex h-full w-full flex-col items-center justify-center gap-1 text-center"
             style={{
-              color: "#0369a1",
+              color: element.imageColor === "#ffffff" ? "#0369a1" : element.imageColor,
               fontSize: Math.max(9, 11 * scale),
               opacity: 1 - element.imageTransparency,
               backgroundImage:
@@ -909,12 +923,20 @@ export default function GuiBuilderPage() {
             </span>
           </span>
         )}
-        {element.className === "ScrollingFrame" && (
-          <span
-            className="pointer-events-none absolute top-1 right-1 bottom-1 rounded-full bg-[#171717]/35"
-            style={{ width: Math.max(3, element.scrollBarThickness * scale) }}
-          />
-        )}
+        {element.className === "ScrollingFrame" &&
+          element.scrollingDirection !== "X" && (
+            <span
+              className="pointer-events-none absolute top-1 right-1 bottom-1 rounded-full bg-[#171717]/35"
+              style={{ width: Math.max(3, element.scrollBarThickness * scale) }}
+            />
+          )}
+        {element.className === "ScrollingFrame" &&
+          element.scrollingDirection !== "Y" && (
+            <span
+              className="pointer-events-none absolute right-1 bottom-1 left-1 rounded-full bg-[#171717]/35"
+              style={{ height: Math.max(3, element.scrollBarThickness * scale) }}
+            />
+          )}
         {element.children.map(renderElement)}
       </div>
     );
@@ -1380,6 +1402,19 @@ export default function GuiBuilderPage() {
     if (window.innerWidth < 1024) setMobilePanel(panel);
   };
 
+  const swapOrientation = () => {
+    const swapped = swapDeviceOrientation(device);
+    if (swapped.id === "custom") {
+      setCustomSize({ width: swapped.width, height: swapped.height });
+      setDeviceId("custom");
+    } else {
+      setDeviceId(swapped.id);
+    }
+    setNotice(
+      `Preview sekarang ${swapped.label} ${swapped.width}×${swapped.height} (${deviceOrientation(swapped)}). Project tidak berubah.`,
+    );
+  };
+
   const devicePanel = (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b-2 border-[#171717]/10 px-3 py-2.5">
@@ -1451,6 +1486,18 @@ export default function GuiBuilderPage() {
             />
           </div>
         )}
+        <button
+          type="button"
+          onClick={swapOrientation}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#171717] bg-[#38bdf8] px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717] lg:min-h-10 lg:text-xs"
+        >
+          <ArrowLeftRight className="h-4 w-4" />
+          Tukar orientasi Portrait ⇄ Landscape
+        </button>
+        <p className="-mt-1 text-center text-xs font-bold text-neutral-600">
+          Sekarang: {device.label} {device.width}×{device.height} ·{" "}
+          {deviceOrientation(device)}
+        </p>
         <ToggleField
           label="Overlay topbar + safe area"
           hint="Strip topbar Roblox ±58px (perkiraan) dan garis safe area di canvas"
@@ -1557,6 +1604,10 @@ export default function GuiBuilderPage() {
           label="Device referensi desain"
           value={autoScaleReferenceId}
           options={[
+            {
+              value: "auto",
+              label: `Otomatis ikut orientasi device aktif (${autoScaleReference.label} ${autoScaleReference.width}×${autoScaleReference.height})`,
+            },
             { value: "reference", label: "Referensi editor 1280×720" },
             { value: "current", label: `Device preview sekarang (${device.label} ${device.width}×${device.height})` },
             ...DEVICE_PRESETS.filter((preset) => preset.id !== "reference").map(
@@ -1630,6 +1681,19 @@ export default function GuiBuilderPage() {
             </ul>
           )}
         </div>
+        <SelectField
+          label="Sesudah terapkan, lihat hasil di"
+          value={autoScaleAfter}
+          options={[
+            {
+              value: "current",
+              label: `Device aktif sekarang — ${device.label} ${device.width}×${device.height} (${deviceOrientation(device)})`,
+            },
+            { value: "phone-portrait", label: "Mobile Portrait 390×844" },
+            { value: "phone-landscape", label: "Mobile Landscape 844×390" },
+          ]}
+          onChange={setAutoScaleAfter}
+        />
         <div className="grid grid-cols-2 gap-2 pb-1">
           <button
             type="button"
@@ -1637,10 +1701,14 @@ export default function GuiBuilderPage() {
             className="flex min-h-11 items-center justify-center rounded-xl border-2 border-[#171717] bg-[#38bdf8] px-3 text-sm font-extrabold shadow-[3px_3px_0_#171717] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
             onClick={() => {
               commit(autoScalePlan.project);
+              const target =
+                autoScaleAfter === "current"
+                  ? device
+                  : devicePresetById(autoScaleAfter);
+              if (autoScaleAfter !== "current") setDeviceId(autoScaleAfter);
               setNotice(
-                `Auto Scale diterapkan ke ${autoScalePlan.changes.length} elemen. Cek di preview HP portrait — Ctrl+Z kalau mau balik.`,
+                `Auto Scale diterapkan ke ${autoScalePlan.changes.length} elemen. Preview tetap di ${target.label} ${target.width}×${target.height} (${deviceOrientation(target)}) — Ctrl+Z kalau mau balik.`,
               );
-              setDeviceId("phone-portrait");
             }}
           >
             Terapkan
@@ -1839,7 +1907,18 @@ export default function GuiBuilderPage() {
                 className="flex min-h-11 items-center gap-1.5 rounded-lg border-2 border-[#171717] bg-white px-2.5 font-mono text-[11px] font-bold hover:bg-[#38bdf8]/20 lg:min-h-9"
               >
                 <MonitorSmartphone className="h-4 w-4" />
-                {device.label} {device.width}×{device.height}
+                {device.label} {device.width}×{device.height} ·{" "}
+                {deviceOrientation(device)}
+              </button>
+              <button
+                type="button"
+                onClick={swapOrientation}
+                aria-label="Tukar orientasi Portrait ke Landscape atau sebaliknya"
+                title="Tukar orientasi Portrait ⇄ Landscape"
+                className="flex min-h-11 items-center gap-1.5 rounded-lg border-2 border-[#171717] bg-[#38bdf8]/25 px-2.5 text-[11px] font-extrabold hover:bg-[#38bdf8]/45 lg:min-h-9"
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+                <span className="hidden sm:inline">Portrait ⇄ Landscape</span>
               </button>
               {deviceIssues.size > 0 && (
                 <button
@@ -2031,7 +2110,7 @@ export default function GuiBuilderPage() {
               Geser elemen buat pindah, tarik kotak putih buat resize,
               shift-klik buat pilih banyak. Snap nempel ke grid {GRID}px dan
               tepi/tengah parent + sibling. Preview sekarang {device.label}{" "}
-              {device.width}×{device.height} — ganti device dari sidebar,
+              {device.width}×{device.height} ({deviceOrientation(device)}) — ganti device dari sidebar,
               garis merah putus-putus = elemen kepotong/ketutup di device
               ini.
             </p>
@@ -2119,7 +2198,7 @@ export default function GuiBuilderPage() {
               Elemen nempel pojok? Pakai Position scale 1 + AnchorPoint 1,
               offset negatif buat jarak dari tepi — contohnya tombol LOMPAT
               di template HUD. Habis desain di referensi, jalanin Auto Scale
-              lalu cek preview HP portrait: yang kepotong ditandai merah.
+              lalu cek preview device aktif: yang kepotong ditandai merah.
             </p>
           </div>
         </section>
@@ -2545,15 +2624,25 @@ function TransparencyField({
   onChange: (value: number) => void;
 }) {
   return (
-    <SliderField
-      label={label}
-      value={value}
-      min={0}
-      max={1}
-      step={0.01}
-      format={(next) => String(round(next, 2))}
-      onChange={onChange}
-    />
+    <div className="space-y-1">
+      <SliderField
+        label={label}
+        value={value}
+        min={0}
+        max={1}
+        step={0.01}
+        format={(next) => String(round(next, 2))}
+        onChange={onChange}
+      />
+      <NumberField
+        label={`${label} (angka 0–1)`}
+        value={round(value, 2)}
+        min={0}
+        max={1}
+        step={0.05}
+        onChange={(next) => onChange(Math.max(0, Math.min(1, next)))}
+      />
+    </div>
   );
 }
 
@@ -2794,6 +2883,21 @@ function ElementProperties({
               value={element.textColor}
               onChange={(value) => onPatch({ textColor: value })}
             />
+            <TransparencyField
+              label="TextTransparency"
+              value={element.textTransparency}
+              onChange={(value) => onPatch({ textTransparency: value })}
+            />
+            <ColorField
+              label="TextStrokeColor3"
+              value={element.textStrokeColor}
+              onChange={(value) => onPatch({ textStrokeColor: value })}
+            />
+            <TransparencyField
+              label="TextStrokeTransparency (1 = mati)"
+              value={element.textStrokeTransparency}
+              onChange={(value) => onPatch({ textStrokeTransparency: value })}
+            />
             <div className="grid grid-cols-2 gap-2">
               <SelectField
                 label="TextXAlignment"
@@ -2895,30 +2999,31 @@ function ElementProperties({
               value={element.scrollBarThickness}
               onChange={(value) => onPatch({ scrollBarThickness: Math.max(0, value) })}
             />
-            <ToggleField
-              label="ClipsDescendants"
-              hint="Anak yang keluar kotak ScrollingFrame dipotong"
-              checked={element.clipsDescendants}
-              onChange={(checked) => onPatch({ clipsDescendants: checked }, true)}
+            <SelectField
+              label="ScrollingDirection"
+              value={element.scrollingDirection}
+              options={[
+                { value: "Y", label: "Y — vertikal" },
+                { value: "X", label: "X — horizontal" },
+                { value: "XY", label: "XY — dua arah" },
+              ]}
+              onChange={(value) =>
+                onPatch(
+                  { scrollingDirection: value as GuiElement["scrollingDirection"] },
+                  true,
+                )
+              }
             />
           </>
         )}
 
         {element.className === "Frame" && (
-          <>
-            <ToggleField
-              label="ClipsDescendants"
-              hint="Anak yang keluar kotak Frame dipotong, seperti di Studio"
-              checked={element.clipsDescendants}
-              onChange={(checked) => onPatch({ clipsDescendants: checked }, true)}
-            />
-            <p className="rounded-xl border-2 border-dashed border-[#0284c7]/50 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-700">
-              Modifier aktif:{" "}
-              <strong>{modifierSummary.length ? modifierSummary.join(", ") : "belum ada"}</strong>
-              . Atur modifier di section Modifier di bawah, atau jalanin
-              Auto Scale dari sidebar.
-            </p>
-          </>
+          <p className="rounded-xl border-2 border-dashed border-[#0284c7]/50 bg-[#38bdf8]/10 p-3 text-xs leading-relaxed text-neutral-700">
+            Transparansi, UICorner, UIStroke, UIPadding ada di section{" "}
+            <strong>Tampilan &amp; Modifier</strong> di bawah — langsung
+            terbuka, tidak usah berburu. Modifier aktif:{" "}
+            <strong>{modifierSummary.length ? modifierSummary.join(", ") : "belum ada"}</strong>.
+          </p>
         )}
       </Section>
 
@@ -3022,7 +3127,31 @@ function ElementProperties({
         </p>
       </Section>
 
-      <Section title="Tampilan" defaultOpen={false}>
+      <Section title="Tampilan & Modifier" defaultOpen>
+        <div className="flex flex-wrap gap-1.5" aria-label="Ringkasan modifier aktif">
+          {["UICorner", "UIStroke", "UIPadding", "UIAspectRatioConstraint", "UITextSizeConstraint", "UIScale"].map(
+            (name) => {
+              const active = modifierSummary.includes(name);
+              return (
+                <span
+                  key={name}
+                  className={`rounded-full border-2 px-2.5 py-1 text-[11px] font-extrabold ${
+                    active
+                      ? "border-[#171717] bg-[#38bdf8] text-[#171717]"
+                      : "border-[#171717]/20 bg-white text-neutral-400"
+                  }`}
+                >
+                  {active ? "✓ " : "+ "}
+                  {name}
+                </span>
+              );
+            },
+          )}
+        </div>
+        <p className="-mt-1 text-xs leading-relaxed text-neutral-500">
+          Chip biru = modifier aktif. Nyalakan/matikan lewat switch di
+          bawah ini — semua langsung kelihatan di canvas.
+        </p>
         <ColorField
           label="BackgroundColor3"
           value={element.backgroundColor}
@@ -3064,15 +3193,23 @@ function ElementProperties({
             }
           />
         </div>
+        <ColorField
+          label="BorderColor3 (kalau Border px > 0)"
+          value={element.borderColor}
+          onChange={(value) => onPatch({ borderColor: value })}
+        />
+        <ToggleField
+          label="ClipsDescendants"
+          hint="Anak yang keluar kotak elemen ini dipotong, seperti di Studio"
+          checked={element.clipsDescendants}
+          onChange={(checked) => onPatch({ clipsDescendants: checked }, true)}
+        />
         <ToggleField
           label="Visible"
           hint="Mati = disembunyikan di game; di editor tampil sebagai bayangan putus-putus"
           checked={element.visible}
           onChange={(checked) => onPatch({ visible: checked }, true)}
         />
-      </Section>
-
-      <Section title="Modifier" defaultOpen={false}>
         <ToggleField
           label="UICorner"
           hint="Sudut membulat"
@@ -3149,7 +3286,12 @@ function ElementProperties({
                 modifiers: {
                   ...modifiers,
                   stroke: checked
-                    ? { color: "#171717", thickness: 2, transparency: 0 }
+                    ? {
+                        color: "#171717",
+                        thickness: 2,
+                        transparency: 0,
+                        applyStrokeMode: "Border" as const,
+                      }
                     : null,
                 },
               },
@@ -3183,6 +3325,28 @@ function ElementProperties({
                     stroke: { ...modifiers.stroke!, thickness: Math.max(0, value) },
                   },
                 })
+              }
+            />
+            <SelectField
+              label="ApplyStrokeMode"
+              value={modifiers.stroke.applyStrokeMode}
+              options={[
+                { value: "Border", label: "Border — garis tepi kotak" },
+                { value: "Contextual", label: "Contextual — ikut teks/gambar" },
+              ]}
+              onChange={(value) =>
+                onPatch(
+                  {
+                    modifiers: {
+                      ...modifiers,
+                      stroke: {
+                        ...modifiers.stroke!,
+                        applyStrokeMode: value as "Border" | "Contextual",
+                      },
+                    },
+                  },
+                  true,
+                )
               }
             />
             <TransparencyField

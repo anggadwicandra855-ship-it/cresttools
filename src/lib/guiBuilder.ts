@@ -52,13 +52,23 @@ export interface Rect {
 export type TextXAlignment = "Left" | "Center" | "Right";
 export type TextYAlignment = "Top" | "Center" | "Bottom";
 export type ImageScaleType = "Stretch" | "Slice" | "Tile" | "Fit" | "Crop";
+/** UIStroke ApplyStrokeMode (Enum.ApplyStrokeMode). */
+export type StrokeApplyMode = "Border" | "Contextual";
+/** ScrollingFrame ScrollingDirection (Enum.ScrollingDirection). */
+export type ScrollingDirection = "X" | "Y" | "XY";
 
 /** Modifier = instance anak di Roblox (UICorner/UIStroke/UIPadding/dll). */
 export interface GuiModifiers {
   /** UICorner CornerRadius (UDim). null = tidak ada UICorner. */
   cornerRadius: UDim | null;
   /** UIStroke. null = tidak ada UIStroke. */
-  stroke: { color: string; thickness: number; transparency: number } | null;
+  stroke: {
+    color: string;
+    thickness: number;
+    transparency: number;
+    /** ApplyStrokeMode: Border = tepi kotak, Contextual = ikut teks/gambar. */
+    applyStrokeMode: StrokeApplyMode;
+  } | null;
   /** UIPadding (offset pixel tiap sisi). null = tidak ada UIPadding. */
   padding: { top: number; bottom: number; left: number; right: number } | null;
   /** UIAspectRatioConstraint AspectRatio (lebar/tinggi). null = tidak ada. */
@@ -96,6 +106,8 @@ export interface GuiElement {
   backgroundColor: string; // hex "#rrggbb" -> Color3 saat export
   backgroundTransparency: number; // 0..1
   borderSizePixel: number;
+  /** BorderColor3 (hex). Dipakai kalau BorderSizePixel > 0. */
+  borderColor: string;
   // Teks (TextLabel/TextButton)
   text: string;
   font: string;
@@ -106,6 +118,11 @@ export interface GuiElement {
   textYAlignment: TextYAlignment;
   textWrapped: boolean;
   richText: boolean;
+  /** TextTransparency 0..1 (terpisah dari BackgroundTransparency). */
+  textTransparency: number;
+  /** TextStrokeColor3 (hex) + TextStrokeTransparency 0..1 (1 = mati). */
+  textStrokeColor: string;
+  textStrokeTransparency: number;
   // Gambar (ImageLabel/ImageButton)
   image: string; // "rbxassetid://123" atau kosong
   imageColor: string;
@@ -114,6 +131,7 @@ export interface GuiElement {
   // ScrollingFrame
   canvasSize: UDim2;
   scrollBarThickness: number;
+  scrollingDirection: ScrollingDirection;
   // Pengaturan khusus per class (properti Roblox asli, siap export nanti)
   /** Frame/ScrollingFrame: anak yang keluar kotak dipotong. */
   clipsDescendants: boolean;
@@ -166,16 +184,8 @@ export interface DevicePreset {
 
 export const DEVICE_PRESETS: DevicePreset[] = [
   {
-    id: "reference",
-    label: "Referensi editor",
-    width: LOGICAL_CANVAS.width,
-    height: LOGICAL_CANVAS.height,
-    topbarInset: 58,
-    safeInset: { left: 0, right: 0, bottom: 0 },
-  },
-  {
     id: "phone-portrait",
-    label: "HP portrait",
+    label: "Mobile Portrait",
     width: 390,
     height: 844,
     topbarInset: 58,
@@ -183,11 +193,19 @@ export const DEVICE_PRESETS: DevicePreset[] = [
   },
   {
     id: "phone-landscape",
-    label: "HP landscape",
+    label: "Mobile Landscape",
     width: 844,
     height: 390,
     topbarInset: 58,
     safeInset: { left: 47, right: 47, bottom: 21 },
+  },
+  {
+    id: "reference",
+    label: "Referensi editor",
+    width: LOGICAL_CANVAS.width,
+    height: LOGICAL_CANVAS.height,
+    topbarInset: 58,
+    safeInset: { left: 0, right: 0, bottom: 0 },
   },
   {
     id: "tablet",
@@ -206,6 +224,46 @@ export const DEVICE_PRESETS: DevicePreset[] = [
     safeInset: { left: 0, right: 0, bottom: 0 },
   },
 ];
+
+export type DeviceOrientation = "portrait" | "landscape";
+
+export function deviceOrientation(device: {
+  width: number;
+  height: number;
+}): DeviceOrientation {
+  return device.width >= device.height ? "landscape" : "portrait";
+}
+
+export function devicePresetById(id: string): DevicePreset {
+  return (
+    DEVICE_PRESETS.find((preset) => preset.id === id) ??
+    DEVICE_PRESETS.find((preset) => preset.id === "reference") ??
+    DEVICE_PRESETS[0]
+  );
+}
+
+/**
+ * Tukar orientasi device aktif. Mobile Portrait <-> Mobile Landscape
+ * memakai preset pasangannya (safe inset notch ikut benar); device lain
+ * (termasuk custom) lebar/tingginya ditukar jadi custom.
+ */
+export function swapDeviceOrientation(device: DevicePreset): DevicePreset {
+  if (device.id === "phone-portrait") return devicePresetById("phone-landscape");
+  if (device.id === "phone-landscape") return devicePresetById("phone-portrait");
+  return customDevice(device.height, device.width);
+}
+
+/**
+ * Referensi Auto Scale default mengikuti orientasi device aktif:
+ * landscape memakai canvas desain landscape 1280x720, portrait memakai
+ * Mobile Portrait. Jadi Auto Scale dari landscape tidak diam-diam
+ * memakai acuan portrait (dan sebaliknya).
+ */
+export function defaultAutoScaleReference(device: DevicePreset): DevicePreset {
+  return deviceOrientation(device) === "landscape"
+    ? devicePresetById("reference")
+    : devicePresetById("phone-portrait");
+}
 
 export function customDevice(width: number, height: number): DevicePreset {
   const clampSide = (value: number) =>
@@ -312,6 +370,7 @@ export function createElement(
     backgroundColor: defaults.backgroundColor,
     backgroundTransparency: isText && className === "TextLabel" ? 1 : 0,
     borderSizePixel: 0,
+    borderColor: "#1b2a35",
     text: defaults.text,
     font: "GothamBold",
     textSize: 20,
@@ -321,12 +380,16 @@ export function createElement(
     textYAlignment: "Center",
     textWrapped: true,
     richText: false,
+    textTransparency: 0,
+    textStrokeColor: "#000000",
+    textStrokeTransparency: 1,
     image: "",
     imageColor: "#ffffff",
     imageTransparency: 0,
     scaleType: "Stretch",
     canvasSize: udim2(0, 0, 2, 0),
     scrollBarThickness: 8,
+    scrollingDirection: "Y",
     clipsDescendants: false,
     autoButtonColor: true,
     active: true,
@@ -380,7 +443,7 @@ export function createHudTemplate(): GuiProject {
     modifiers: {
       ...emptyModifiers(),
       cornerRadius: udim(0, 10),
-      stroke: { color: "#171717", thickness: 2, transparency: 0 },
+      stroke: { color: "#171717", thickness: 2, transparency: 0, applyStrokeMode: "Border" },
     },
     children: [healthFill, healthText],
   });
@@ -413,7 +476,7 @@ export function createHudTemplate(): GuiProject {
     modifiers: {
       ...emptyModifiers(),
       cornerRadius: udim(0.5, 0),
-      stroke: { color: "#171717", thickness: 3, transparency: 0 },
+      stroke: { color: "#171717", thickness: 3, transparency: 0, applyStrokeMode: "Border" },
     },
   });
   const menuButton = createElement("TextButton", {
@@ -428,7 +491,7 @@ export function createHudTemplate(): GuiProject {
     modifiers: {
       ...emptyModifiers(),
       cornerRadius: udim(0, 10),
-      stroke: { color: "#171717", thickness: 2, transparency: 0 },
+      stroke: { color: "#171717", thickness: 2, transparency: 0, applyStrokeMode: "Border" },
     },
   });
   const project = createBlankProject();
@@ -873,6 +936,8 @@ const str = (value: unknown, fallback: string): string =>
 const bool = (value: unknown, fallback: boolean): boolean =>
   typeof value === "boolean" ? value : fallback;
 
+const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+
 function sanitizeUDim(value: unknown, fallback: UDim): UDim {
   if (!isRecord(value)) return { ...fallback };
   return { scale: num(value.scale, fallback.scale), offset: num(value.offset, fallback.offset) };
@@ -915,8 +980,11 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
     editorHidden: bool(value.editorHidden, false),
     editorLocked: bool(value.editorLocked, false),
     backgroundColor: str(value.backgroundColor, base.backgroundColor),
-    backgroundTransparency: num(value.backgroundTransparency, base.backgroundTransparency),
-    borderSizePixel: num(value.borderSizePixel, 0),
+    backgroundTransparency: clamp01(
+      num(value.backgroundTransparency, base.backgroundTransparency),
+    ),
+    borderSizePixel: Math.max(0, num(value.borderSizePixel, 0)),
+    borderColor: str(value.borderColor, base.borderColor),
     text: str(value.text, base.text),
     font: str(value.font, base.font),
     textSize: num(value.textSize, base.textSize),
@@ -930,14 +998,22 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
       : base.textYAlignment) as TextYAlignment,
     textWrapped: bool(value.textWrapped, true),
     richText: bool(value.richText, false),
+    textTransparency: clamp01(num(value.textTransparency, base.textTransparency)),
+    textStrokeColor: str(value.textStrokeColor, base.textStrokeColor),
+    textStrokeTransparency: clamp01(
+      num(value.textStrokeTransparency, base.textStrokeTransparency),
+    ),
     image: str(value.image, ""),
     imageColor: str(value.imageColor, "#ffffff"),
-    imageTransparency: num(value.imageTransparency, 0),
+    imageTransparency: clamp01(num(value.imageTransparency, 0)),
     scaleType: (["Stretch", "Slice", "Tile", "Fit", "Crop"].includes(value.scaleType as string)
       ? value.scaleType
       : "Stretch") as ImageScaleType,
     canvasSize: sanitizeUDim2(value.canvasSize, base.canvasSize),
-    scrollBarThickness: num(value.scrollBarThickness, 8),
+    scrollBarThickness: Math.max(0, num(value.scrollBarThickness, 8)),
+    scrollingDirection: (["X", "Y", "XY"].includes(value.scrollingDirection as string)
+      ? value.scrollingDirection
+      : base.scrollingDirection) as ScrollingDirection,
     clipsDescendants: bool(value.clipsDescendants, base.clipsDescendants),
     autoButtonColor: bool(value.autoButtonColor, base.autoButtonColor),
     active: bool(value.active, base.active),
@@ -948,8 +1024,13 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
       stroke: stroke
         ? {
             color: str(stroke.color, "#171717"),
-            thickness: num(stroke.thickness, 2),
-            transparency: num(stroke.transparency, 0),
+            thickness: Math.max(0, num(stroke.thickness, 2)),
+            transparency: clamp01(num(stroke.transparency, 0)),
+            applyStrokeMode: (["Border", "Contextual"].includes(
+              stroke.applyStrokeMode as string,
+            )
+              ? stroke.applyStrokeMode
+              : "Border") as StrokeApplyMode,
           }
         : null,
       padding: padding
