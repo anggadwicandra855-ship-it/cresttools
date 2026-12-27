@@ -52,16 +52,41 @@ export interface Rect {
 export type TextXAlignment = "Left" | "Center" | "Right";
 export type TextYAlignment = "Top" | "Center" | "Bottom";
 export type ImageScaleType = "Stretch" | "Slice" | "Tile" | "Fit" | "Crop";
+/** UIStroke ApplyStrokeMode (Enum.ApplyStrokeMode). */
+export type StrokeApplyMode = "Border" | "Contextual";
+/** ScrollingFrame ScrollingDirection (Enum.ScrollingDirection). */
+export type ScrollingDirection = "X" | "Y" | "XY";
 
-/** Modifier = instance anak di Roblox (UICorner/UIStroke/UIPadding). */
+/** Modifier = instance anak di Roblox (UICorner/UIStroke/UIPadding/dll). */
 export interface GuiModifiers {
   /** UICorner CornerRadius (UDim). null = tidak ada UICorner. */
   cornerRadius: UDim | null;
   /** UIStroke. null = tidak ada UIStroke. */
-  stroke: { color: string; thickness: number; transparency: number } | null;
+  stroke: {
+    color: string;
+    thickness: number;
+    transparency: number;
+    /** ApplyStrokeMode: Border = tepi kotak, Contextual = ikut teks/gambar. */
+    applyStrokeMode: StrokeApplyMode;
+  } | null;
   /** UIPadding (offset pixel tiap sisi). null = tidak ada UIPadding. */
   padding: { top: number; bottom: number; left: number; right: number } | null;
+  /** UIAspectRatioConstraint AspectRatio (lebar/tinggi). null = tidak ada. */
+  aspectRatio: number | null;
+  /** UITextSizeConstraint MinTextSize/MaxTextSize. null = tidak ada. */
+  textSizeConstraint: { min: number; max: number } | null;
+  /** UIScale Scale. null = tidak ada. */
+  uiScale: number | null;
 }
+
+export const emptyModifiers = (): GuiModifiers => ({
+  cornerRadius: null,
+  stroke: null,
+  padding: null,
+  aspectRatio: null,
+  textSizeConstraint: null,
+  uiScale: null,
+});
 
 export interface GuiElement {
   id: string;
@@ -81,6 +106,8 @@ export interface GuiElement {
   backgroundColor: string; // hex "#rrggbb" -> Color3 saat export
   backgroundTransparency: number; // 0..1
   borderSizePixel: number;
+  /** BorderColor3 (hex). Dipakai kalau BorderSizePixel > 0. */
+  borderColor: string;
   // Teks (TextLabel/TextButton)
   text: string;
   font: string;
@@ -91,6 +118,11 @@ export interface GuiElement {
   textYAlignment: TextYAlignment;
   textWrapped: boolean;
   richText: boolean;
+  /** TextTransparency 0..1 (terpisah dari BackgroundTransparency). */
+  textTransparency: number;
+  /** TextStrokeColor3 (hex) + TextStrokeTransparency 0..1 (1 = mati). */
+  textStrokeColor: string;
+  textStrokeTransparency: number;
   // Gambar (ImageLabel/ImageButton)
   image: string; // "rbxassetid://123" atau kosong
   imageColor: string;
@@ -99,6 +131,7 @@ export interface GuiElement {
   // ScrollingFrame
   canvasSize: UDim2;
   scrollBarThickness: number;
+  scrollingDirection: ScrollingDirection;
   // Pengaturan khusus per class (properti Roblox asli, siap export nanti)
   /** Frame/ScrollingFrame: anak yang keluar kotak dipotong. */
   clipsDescendants: boolean;
@@ -125,8 +158,153 @@ export interface GuiProject {
   wrapInModel: boolean;
 }
 
-/** Ukuran canvas logis fondasi. Preview device menyusul di PR berikutnya. */
+/** Ukuran canvas referensi desain (preset editor). */
 export const LOGICAL_CANVAS = { width: 1280, height: 720 } as const;
+
+// ---------------------------------------------------------------------------
+// Preview device + safe area/topbar.
+//
+// Angka topbar/safe inset di sini PERKIRAAN buat preview: di Roblox asli
+// GuiService:GetGuiInset()/TopbarInset itu dinamis (tergantung device,
+// kontrol CoreGui yang tampil, notch), jadi jangan dianggap janji pixel
+// persis. Yang dijaga editor: hubungan IgnoreGuiInset <-> area GUI
+// efektif dan tanda elemen yang ketutup/kepotong.
+// ---------------------------------------------------------------------------
+
+export interface DevicePreset {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  /** Perkiraan tinggi topbar Roblox (pixel logis). */
+  topbarInset: number;
+  /** Perkiraan safe inset tepi layar (notch/home indicator). */
+  safeInset: { left: number; right: number; bottom: number };
+}
+
+export const DEVICE_PRESETS: DevicePreset[] = [
+  {
+    id: "phone-portrait",
+    label: "Mobile Portrait",
+    width: 390,
+    height: 844,
+    topbarInset: 58,
+    safeInset: { left: 0, right: 0, bottom: 21 },
+  },
+  {
+    id: "phone-landscape",
+    label: "Mobile Landscape",
+    width: 844,
+    height: 390,
+    topbarInset: 58,
+    safeInset: { left: 47, right: 47, bottom: 21 },
+  },
+  {
+    id: "reference",
+    label: "Referensi editor",
+    width: LOGICAL_CANVAS.width,
+    height: LOGICAL_CANVAS.height,
+    topbarInset: 58,
+    safeInset: { left: 0, right: 0, bottom: 0 },
+  },
+  {
+    id: "tablet",
+    label: "Tablet",
+    width: 820,
+    height: 1180,
+    topbarInset: 58,
+    safeInset: { left: 0, right: 0, bottom: 20 },
+  },
+  {
+    id: "desktop-1080p",
+    label: "Desktop 1080p",
+    width: 1920,
+    height: 1080,
+    topbarInset: 58,
+    safeInset: { left: 0, right: 0, bottom: 0 },
+  },
+];
+
+export type DeviceOrientation = "portrait" | "landscape";
+
+export function deviceOrientation(device: {
+  width: number;
+  height: number;
+}): DeviceOrientation {
+  return device.width >= device.height ? "landscape" : "portrait";
+}
+
+export function devicePresetById(id: string): DevicePreset {
+  return (
+    DEVICE_PRESETS.find((preset) => preset.id === id) ??
+    DEVICE_PRESETS.find((preset) => preset.id === "reference") ??
+    DEVICE_PRESETS[0]
+  );
+}
+
+/**
+ * Tukar orientasi device aktif. Mobile Portrait <-> Mobile Landscape
+ * memakai preset pasangannya (safe inset notch ikut benar); device lain
+ * (termasuk custom) lebar/tingginya ditukar jadi custom.
+ */
+export function swapDeviceOrientation(device: DevicePreset): DevicePreset {
+  if (device.id === "phone-portrait") return devicePresetById("phone-landscape");
+  if (device.id === "phone-landscape") return devicePresetById("phone-portrait");
+  return customDevice(device.height, device.width);
+}
+
+/**
+ * Referensi Auto Scale default mengikuti orientasi device aktif:
+ * landscape memakai canvas desain landscape 1280x720, portrait memakai
+ * Mobile Portrait. Jadi Auto Scale dari landscape tidak diam-diam
+ * memakai acuan portrait (dan sebaliknya).
+ */
+export function defaultAutoScaleReference(device: DevicePreset): DevicePreset {
+  return deviceOrientation(device) === "landscape"
+    ? devicePresetById("reference")
+    : devicePresetById("phone-portrait");
+}
+
+export function customDevice(width: number, height: number): DevicePreset {
+  const clampSide = (value: number) =>
+    Math.max(200, Math.min(3840, Math.round(Number.isFinite(value) ? value : 1280)));
+  return {
+    id: "custom",
+    label: "Custom",
+    width: clampSide(width),
+    height: clampSide(height),
+    topbarInset: 58,
+    safeInset: { left: 0, right: 0, bottom: 0 },
+  };
+}
+
+/**
+ * Area GUI efektif ScreenGui di device ini. IgnoreGuiInset=false:
+ * GUI mulai di bawah topbar. True: GUI full screen (topbar menutupi
+ * bagian atasnya, digambar sebagai overlay peringatan).
+ */
+export function effectiveRootRect(device: DevicePreset, ignoreGuiInset: boolean): Rect {
+  if (ignoreGuiInset) return { x: 0, y: 0, width: device.width, height: device.height };
+  return {
+    x: 0,
+    y: device.topbarInset,
+    width: device.width,
+    height: Math.max(0, device.height - device.topbarInset),
+  };
+}
+
+/** Rect safe area perkiraan (di bawah topbar, di dalam notch/home bar). */
+export function safeAreaRect(device: DevicePreset): Rect {
+  return {
+    x: device.safeInset.left,
+    y: device.topbarInset,
+    width: Math.max(0, device.width - device.safeInset.left - device.safeInset.right),
+    height: Math.max(
+      0,
+      device.height - device.topbarInset - device.safeInset.bottom,
+    ),
+  };
+}
 
 export const ROBLOX_FONTS = [
   "GothamBold",
@@ -192,6 +370,7 @@ export function createElement(
     backgroundColor: defaults.backgroundColor,
     backgroundTransparency: isText && className === "TextLabel" ? 1 : 0,
     borderSizePixel: 0,
+    borderColor: "#1b2a35",
     text: defaults.text,
     font: "GothamBold",
     textSize: 20,
@@ -201,16 +380,20 @@ export function createElement(
     textYAlignment: "Center",
     textWrapped: true,
     richText: false,
+    textTransparency: 0,
+    textStrokeColor: "#000000",
+    textStrokeTransparency: 1,
     image: "",
     imageColor: "#ffffff",
     imageTransparency: 0,
     scaleType: "Stretch",
     canvasSize: udim2(0, 0, 2, 0),
     scrollBarThickness: 8,
+    scrollingDirection: "Y",
     clipsDescendants: false,
     autoButtonColor: true,
     active: true,
-    modifiers: { cornerRadius: null, stroke: null, padding: null },
+    modifiers: emptyModifiers(),
     children: [],
     ...overrides,
   };
@@ -238,7 +421,7 @@ export function createHudTemplate(): GuiProject {
     size: udim2(0.72, -8, 1, -8),
     anchorPoint: { x: 0, y: 0 },
     backgroundColor: "#4ade80",
-    modifiers: { cornerRadius: udim(0, 8), stroke: null, padding: null },
+    modifiers: { ...emptyModifiers(), cornerRadius: udim(0, 8) },
   });
   const healthText = createElement("TextLabel", {
     name: "HealthText",
@@ -258,9 +441,9 @@ export function createHudTemplate(): GuiProject {
     anchorPoint: { x: 0, y: 1 },
     backgroundColor: "#171717",
     modifiers: {
+      ...emptyModifiers(),
       cornerRadius: udim(0, 10),
-      stroke: { color: "#171717", thickness: 2, transparency: 0 },
-      padding: null,
+      stroke: { color: "#171717", thickness: 2, transparency: 0, applyStrokeMode: "Border" },
     },
     children: [healthFill, healthText],
   });
@@ -276,8 +459,8 @@ export function createHudTemplate(): GuiProject {
     textColor: "#faf6ee",
     textXAlignment: "Left",
     modifiers: {
+      ...emptyModifiers(),
       cornerRadius: udim(0, 10),
-      stroke: null,
       padding: { top: 0, bottom: 0, left: 14, right: 14 },
     },
   });
@@ -291,9 +474,9 @@ export function createHudTemplate(): GuiProject {
     textSize: 18,
     textColor: "#171717",
     modifiers: {
+      ...emptyModifiers(),
       cornerRadius: udim(0.5, 0),
-      stroke: { color: "#171717", thickness: 3, transparency: 0 },
-      padding: null,
+      stroke: { color: "#171717", thickness: 3, transparency: 0, applyStrokeMode: "Border" },
     },
   });
   const menuButton = createElement("TextButton", {
@@ -306,9 +489,9 @@ export function createHudTemplate(): GuiProject {
     textSize: 18,
     textColor: "#171717",
     modifiers: {
+      ...emptyModifiers(),
       cornerRadius: udim(0, 10),
-      stroke: { color: "#171717", thickness: 2, transparency: 0 },
-      padding: null,
+      stroke: { color: "#171717", thickness: 2, transparency: 0, applyStrokeMode: "Border" },
     },
   });
   const project = createBlankProject();
@@ -380,7 +563,14 @@ export function rectToUDim2(
   };
 }
 
-/** Rect absolut semua elemen (nested), kunci = id. Rotasi tidak dihitung. */
+/**
+ * Rect absolut semua elemen (nested), kunci = id. Rotasi tidak dihitung.
+ * UIAspectRatioConstraint + UIScale dihormati perkiraan: rect di-fit ke
+ * rasio di dalam kotak Size-nya dengan titik anchor tetap (perilaku
+ * FitWithinMaxSize), UIScale mengalikan ukuran di sekitar anchor.
+ * Tanpa ini preview Auto Scale di HP portrait kelihatan melar padahal
+ * di Studio constraint-nya yang menjaga bentuk.
+ */
 export function absoluteRects(
   children: GuiElement[],
   rootRect: Rect,
@@ -388,7 +578,35 @@ export function absoluteRects(
   const rects = new Map<string, Rect>();
   const walk = (elements: GuiElement[], parent: Rect) => {
     for (const element of elements) {
-      const rect = udim2ToRect(element.position, element.size, element.anchorPoint, parent);
+      let rect = udim2ToRect(element.position, element.size, element.anchorPoint, parent);
+      const anchorPx = rect.x + element.anchorPoint.x * rect.width;
+      const anchorPy = rect.y + element.anchorPoint.y * rect.height;
+      const ratio = element.modifiers.aspectRatio;
+      if (ratio !== null && ratio > 0 && rect.width > 0 && rect.height > 0) {
+        let width = Math.min(rect.width, rect.height * ratio);
+        let height = width / ratio;
+        if (height > rect.height) {
+          height = rect.height;
+          width = height * ratio;
+        }
+        rect = {
+          x: anchorPx - element.anchorPoint.x * width,
+          y: anchorPy - element.anchorPoint.y * height,
+          width,
+          height,
+        };
+      }
+      const uiScale = element.modifiers.uiScale;
+      if (uiScale !== null && uiScale > 0 && uiScale !== 1) {
+        const width = rect.width * uiScale;
+        const height = rect.height * uiScale;
+        rect = {
+          x: anchorPx - element.anchorPoint.x * width,
+          y: anchorPy - element.anchorPoint.y * height,
+          width,
+          height,
+        };
+      }
       rects.set(element.id, rect);
       walk(element.children, rect);
     }
@@ -551,6 +769,11 @@ export function cloneWithNewIds(element: GuiElement): GuiElement {
         : null,
       stroke: element.modifiers.stroke ? { ...element.modifiers.stroke } : null,
       padding: element.modifiers.padding ? { ...element.modifiers.padding } : null,
+      aspectRatio: element.modifiers.aspectRatio,
+      textSizeConstraint: element.modifiers.textSizeConstraint
+        ? { ...element.modifiers.textSizeConstraint }
+        : null,
+      uiScale: element.modifiers.uiScale,
     },
     children: element.children.map(cloneWithNewIds),
   };
@@ -713,6 +936,8 @@ const str = (value: unknown, fallback: string): string =>
 const bool = (value: unknown, fallback: boolean): boolean =>
   typeof value === "boolean" ? value : fallback;
 
+const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+
 function sanitizeUDim(value: unknown, fallback: UDim): UDim {
   if (!isRecord(value)) return { ...fallback };
   return { scale: num(value.scale, fallback.scale), offset: num(value.offset, fallback.offset) };
@@ -732,6 +957,9 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
   const modifiers = isRecord(value.modifiers) ? value.modifiers : {};
   const stroke = isRecord(modifiers.stroke) ? modifiers.stroke : null;
   const padding = isRecord(modifiers.padding) ? modifiers.padding : null;
+  const textSizeConstraint = isRecord(modifiers.textSizeConstraint)
+    ? modifiers.textSizeConstraint
+    : null;
   const children = Array.isArray(value.children)
     ? value.children
         .map((child) => sanitizeElement(child, depth + 1))
@@ -752,8 +980,11 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
     editorHidden: bool(value.editorHidden, false),
     editorLocked: bool(value.editorLocked, false),
     backgroundColor: str(value.backgroundColor, base.backgroundColor),
-    backgroundTransparency: num(value.backgroundTransparency, base.backgroundTransparency),
-    borderSizePixel: num(value.borderSizePixel, 0),
+    backgroundTransparency: clamp01(
+      num(value.backgroundTransparency, base.backgroundTransparency),
+    ),
+    borderSizePixel: Math.max(0, num(value.borderSizePixel, 0)),
+    borderColor: str(value.borderColor, base.borderColor),
     text: str(value.text, base.text),
     font: str(value.font, base.font),
     textSize: num(value.textSize, base.textSize),
@@ -767,14 +998,22 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
       : base.textYAlignment) as TextYAlignment,
     textWrapped: bool(value.textWrapped, true),
     richText: bool(value.richText, false),
+    textTransparency: clamp01(num(value.textTransparency, base.textTransparency)),
+    textStrokeColor: str(value.textStrokeColor, base.textStrokeColor),
+    textStrokeTransparency: clamp01(
+      num(value.textStrokeTransparency, base.textStrokeTransparency),
+    ),
     image: str(value.image, ""),
     imageColor: str(value.imageColor, "#ffffff"),
-    imageTransparency: num(value.imageTransparency, 0),
+    imageTransparency: clamp01(num(value.imageTransparency, 0)),
     scaleType: (["Stretch", "Slice", "Tile", "Fit", "Crop"].includes(value.scaleType as string)
       ? value.scaleType
       : "Stretch") as ImageScaleType,
     canvasSize: sanitizeUDim2(value.canvasSize, base.canvasSize),
-    scrollBarThickness: num(value.scrollBarThickness, 8),
+    scrollBarThickness: Math.max(0, num(value.scrollBarThickness, 8)),
+    scrollingDirection: (["X", "Y", "XY"].includes(value.scrollingDirection as string)
+      ? value.scrollingDirection
+      : base.scrollingDirection) as ScrollingDirection,
     clipsDescendants: bool(value.clipsDescendants, base.clipsDescendants),
     autoButtonColor: bool(value.autoButtonColor, base.autoButtonColor),
     active: bool(value.active, base.active),
@@ -785,8 +1024,13 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
       stroke: stroke
         ? {
             color: str(stroke.color, "#171717"),
-            thickness: num(stroke.thickness, 2),
-            transparency: num(stroke.transparency, 0),
+            thickness: Math.max(0, num(stroke.thickness, 2)),
+            transparency: clamp01(num(stroke.transparency, 0)),
+            applyStrokeMode: (["Border", "Contextual"].includes(
+              stroke.applyStrokeMode as string,
+            )
+              ? stroke.applyStrokeMode
+              : "Border") as StrokeApplyMode,
           }
         : null,
       padding: padding
@@ -797,6 +1041,29 @@ function sanitizeElement(value: unknown, depth: number): GuiElement | null {
             right: num(padding.right, 0),
           }
         : null,
+      // Field modifier baru (PR device/auto scale): autosave lama yang
+      // belum punya field ini jatuh ke null, bukan crash.
+      aspectRatio:
+        typeof modifiers.aspectRatio === "number" &&
+        Number.isFinite(modifiers.aspectRatio) &&
+        modifiers.aspectRatio > 0
+          ? modifiers.aspectRatio
+          : null,
+      textSizeConstraint: textSizeConstraint
+        ? {
+            min: Math.max(1, num(textSizeConstraint.min, 8)),
+            max: Math.max(
+              Math.max(1, num(textSizeConstraint.min, 8)),
+              num(textSizeConstraint.max, 72),
+            ),
+          }
+        : null,
+      uiScale:
+        typeof modifiers.uiScale === "number" &&
+        Number.isFinite(modifiers.uiScale) &&
+        modifiers.uiScale > 0
+          ? modifiers.uiScale
+          : null,
     },
     children,
   };
@@ -820,5 +1087,226 @@ export function sanitizeProject(value: unknown): GuiProject | null {
       resetOnSpawn: bool(root.resetOnSpawn, true),
       children,
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Peringatan kepotong / ketutup topbar di device preview.
+// ---------------------------------------------------------------------------
+
+export interface RectIssue {
+  /** Rect keluar layar device (sebagian/total). */
+  clipped: boolean;
+  /** Rect masuk strip topbar perkiraan. */
+  underTopbar: boolean;
+  /** Rect keluar safe area perkiraan (notch/home indicator/topbar). */
+  outsideSafeArea: boolean;
+  reasons: string[];
+}
+
+const EPS = 0.5;
+
+export function analyzeDeviceIssues(
+  children: GuiElement[],
+  device: DevicePreset,
+  ignoreGuiInset: boolean,
+): Map<string, RectIssue> {
+  const rootRect = effectiveRootRect(device, ignoreGuiInset);
+  const safe = safeAreaRect(device);
+  const rects = absoluteRects(children, rootRect);
+  const issues = new Map<string, RectIssue>();
+  const walk = (elements: GuiElement[]) => {
+    for (const element of elements) {
+      const rect = rects.get(element.id);
+      if (rect && element.visible && !element.editorHidden) {
+        const clipped =
+          rect.x < -EPS ||
+          rect.y < -EPS ||
+          rect.x + rect.width > device.width + EPS ||
+          rect.y + rect.height > device.height + EPS;
+        const underTopbar = rect.y < device.topbarInset - EPS;
+        const outsideSafeArea =
+          rect.x < safe.x - EPS ||
+          rect.y < safe.y - EPS ||
+          rect.x + rect.width > safe.x + safe.width + EPS ||
+          rect.y + rect.height > safe.y + safe.height + EPS;
+        if (clipped || underTopbar || outsideSafeArea) {
+          const reasons: string[] = [];
+          if (clipped) reasons.push(`kepotong layar ${device.label}`);
+          if (underTopbar) reasons.push("masuk area topbar Roblox (perkiraan)");
+          else if (outsideSafeArea) reasons.push("keluar safe area perkiraan");
+          issues.set(element.id, { clipped, underTopbar, outsideSafeArea, reasons });
+        }
+      }
+      walk(element.children);
+    }
+  };
+  walk(children);
+  return issues;
+}
+
+// ---------------------------------------------------------------------------
+// Auto Scale: rencana perubahan murni, ditampilkan dulu sebelum diterapkan.
+//
+// Inti: Position/Size offset -> scale murni terhadap parent pada device
+// REFERENSI desain, jadi rect di referensi dipertahankan persis (anchor
+// dihormati rectToUDim2), tapi di device lain elemen ikut mengecil/
+// membesar proporsional dan tetap nempel pojoknya. Modifier pendamping:
+// UIAspectRatioConstraint, TextScaled + UITextSizeConstraint, UIScale
+// di elemen root-level. Semua opsional per jenis lewat options.
+// ---------------------------------------------------------------------------
+
+export type AutoScaleScope = "selected" | "subtree" | "all";
+
+export interface AutoScaleOptions {
+  scope: AutoScaleScope;
+  selectedIds: string[];
+  /** Device referensi desain tempat rect dipertahankan persis. */
+  reference: DevicePreset;
+  convertToScale: boolean;
+  aspectRatio: boolean;
+  text: boolean;
+  uiScale: boolean;
+}
+
+export interface AutoScaleChange {
+  id: string;
+  name: string;
+  className: GuiClassName;
+  descriptions: string[];
+}
+
+export interface AutoScalePlan {
+  project: GuiProject;
+  changes: AutoScaleChange[];
+}
+
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
+const fmt = (value: number) => String(Math.round(value * 1000) / 1000);
+
+export function planAutoScale(
+  project: GuiProject,
+  options: AutoScaleOptions,
+): AutoScalePlan {
+  const rootRect = effectiveRootRect(options.reference, project.root.ignoreGuiInset);
+  const selected = new Set(options.selectedIds);
+  const changes: AutoScaleChange[] = [];
+
+  const transform = (
+    elements: GuiElement[],
+    parentRect: Rect,
+    parentId: string | null,
+    insideSelectedSubtree: boolean,
+  ): GuiElement[] =>
+    elements.map((element) => {
+      const rect = udim2ToRect(element.position, element.size, element.anchorPoint, parentRect);
+      const isSelected = selected.has(element.id);
+      const included =
+        options.scope === "all" ||
+        (options.scope === "selected" && isSelected) ||
+        (options.scope === "subtree" && (isSelected || insideSelectedSubtree));
+      const descriptions: string[] = [];
+      let next: GuiElement = element;
+
+      if (included) {
+        let position = element.position;
+        let size = element.size;
+        let modifiers = element.modifiers;
+        let textScaled = element.textScaled;
+
+        if (options.convertToScale) {
+          const converted = rectToUDim2(rect, parentRect, element.anchorPoint);
+          const nextPosition: UDim2 = {
+            x: { scale: round6(converted.position.x.scale), offset: 0 },
+            y: { scale: round6(converted.position.y.scale), offset: 0 },
+          };
+          const nextSize: UDim2 = {
+            x: { scale: round6(converted.size.x.scale), offset: 0 },
+            y: { scale: round6(converted.size.y.scale), offset: 0 },
+          };
+          const hadOffset =
+            element.position.x.offset !== 0 ||
+            element.position.y.offset !== 0 ||
+            element.size.x.offset !== 0 ||
+            element.size.y.offset !== 0;
+          if (hadOffset) {
+            descriptions.push(
+              `Position/Size offset → scale (pos ${fmt(nextPosition.x.scale)}, ${fmt(nextPosition.y.scale)} · size ${fmt(nextSize.x.scale)}, ${fmt(nextSize.y.scale)}) — posisi di ${options.reference.label} tetap persis, di device lain ikut proporsional`,
+            );
+            position = nextPosition;
+            size = nextSize;
+          }
+        }
+
+        if (
+          options.aspectRatio &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          modifiers.aspectRatio === null &&
+          // Elemen full-parent: rasio-nya rasio parent, constraint cuma
+          // bakal melawan parent-nya sendiri. Elemen sangat lebar/tipis
+          // (health bar, label panjang) juga dilewati: constraint di HP
+          // portrait bakal memampatkan tingginya jadi tidak terbaca.
+          !(element.size.x.scale >= 0.99 && element.size.y.scale >= 0.99) &&
+          rect.width / rect.height >= 0.4 &&
+          rect.width / rect.height <= 2.5
+        ) {
+          const ratio = round6(rect.width / rect.height);
+          modifiers = { ...modifiers, aspectRatio: ratio };
+          descriptions.push(
+            `+ UIAspectRatioConstraint ${fmt(ratio)} (bentuk ${Math.round(rect.width)}×${Math.round(rect.height)} dipertahankan)`,
+          );
+        }
+
+        const isText = element.className === "TextLabel" || element.className === "TextButton";
+        if (options.text && isText) {
+          const min = Math.max(8, Math.round(element.textSize * 0.5));
+          const max = Math.max(min, Math.round(element.textSize * 1.5));
+          if (!textScaled) {
+            textScaled = true;
+            descriptions.push("TextScaled dinyalakan (teks ngikutin kotak)");
+          }
+          if (!modifiers.textSizeConstraint) {
+            modifiers = { ...modifiers, textSizeConstraint: { min, max } };
+            descriptions.push(`+ UITextSizeConstraint ${min}–${max} (teks tidak kekecilan/kegedean)`);
+          }
+        }
+
+        if (options.uiScale && parentId === null && modifiers.uiScale === null) {
+          modifiers = { ...modifiers, uiScale: 1 };
+          descriptions.push(
+            "+ UIScale 1 di elemen root-level (siap diatur responsif; nilai 1 = tampilan sekarang tidak berubah)",
+          );
+        }
+
+        if (descriptions.length > 0) {
+          next = { ...element, position, size, modifiers, textScaled };
+          changes.push({
+            id: element.id,
+            name: element.name,
+            className: element.className,
+            descriptions,
+          });
+        }
+      }
+
+      const nextChildren = transform(
+        element.children,
+        rect,
+        element.id,
+        insideSelectedSubtree || isSelected,
+      );
+      return nextChildren === element.children && next === element
+        ? element
+        : { ...next, children: nextChildren };
+    });
+
+  const nextChildren = transform(project.root.children, rootRect, null, false);
+  return {
+    project:
+      changes.length === 0
+        ? project
+        : { ...project, root: { ...project.root, children: nextChildren } },
+    changes,
   };
 }
